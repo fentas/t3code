@@ -1219,6 +1219,30 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    // Fork: agent pools.
+    case "pools": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Used agent pools ${{ count }} time`,
+                other: part`Used agent pools ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to use agent pools ${{ count }} time`,
+                other: part`Tried to use agent pools ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "tool-search": {
       const count = selected.length;
       label = done

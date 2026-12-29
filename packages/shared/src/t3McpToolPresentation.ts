@@ -97,7 +97,9 @@ export type T3McpToolSummaryAction =
   | "html-render"
   | "send-to-user"
   | "feedback"
-  | "tool-search";
+  | "tool-search"
+  // Fork: agent pools.
+  | "pools";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -488,6 +490,18 @@ const T3_MCP_TOOL_DEFINITIONS = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
+  // Fork: agent pools.
+  agent_whoami: tool(["Check", "Checking", "Checked", "the agent name"], "pools"),
+  pool_list: tool(["List", "Listing", "Listed", "agent pools"], "pools"),
+  pool_request: tool(["Ask", "Asking", "Asked", "to join a pool"], "pools"),
+  pool_invite: tool(["Invite", "Inviting", "Invited", "an agent"], "pools"),
+  pool_respond: tool(["Answer", "Answering", "Answered", "a pool request"], "pools"),
+  pool_leave: tool(["Leave", "Leaving", "Left", "a pool"], "pools"),
+  pool_add: tool(["Add", "Adding", "Added", "an agent to a pool"], "pools"),
+  pool_send: tool(["Message", "Messaging", "Messaged", "pool members"], "pools"),
+  kb_search: tool(["Search", "Searching", "Searched", "pool knowledge"], "pools"),
+  kb_read: tool(["Read", "Reading", "Read", "pool knowledge"], "pools"),
+  kb_write: tool(["Write", "Writing", "Wrote", "pool knowledge"], "pools"),
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */

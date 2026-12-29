@@ -299,6 +299,10 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  // Fork: agent pools.
+  [WS_METHODS.poolsSubscribe]: "pools",
+  [WS_METHODS.poolsReadKnowledge]: "pools",
+  [WS_METHODS.poolsAct]: "pools",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 /** Every RPC method name. A method tag outside this set is not a name from the code. */

@@ -544,6 +544,13 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+// Fork: agent pools.
+import {
+  POOLS_WS_METHODS,
+  WsPoolsActRpc,
+  WsPoolsReadKnowledgeRpc,
+  WsPoolsSubscribeRpc,
+} from "./pools.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -827,6 +834,8 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  // Fork: agent pools.
+  ...POOLS_WS_METHODS,
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2813,6 +2822,10 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  // Fork: agent pools.
+  WsPoolsSubscribeRpc,
+  WsPoolsActRpc,
+  WsPoolsReadKnowledgeRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
