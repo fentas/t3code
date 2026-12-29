@@ -55,13 +55,21 @@ if [[ $(git -C "$REPO" rev-parse "$new_base^{commit}") == "$old_base" && -f $INS
   exit 0
 fi
 
+# The generated i18n catalogs are the last fork commit. Upstream changes those files daily, so
+# the commit is dropped before the rebase and made again from the rebased source.
+GENERATED_SUBJECT="fork: generated i18n catalogs"
+rebase_tip=$pools_tip
+if [[ $(git -C "$REPO" log -1 --format=%s "$pools_tip") == "$GENERATED_SUBJECT" ]]; then
+  rebase_tip=$(git -C "$REPO" rev-parse "$pools_tip^")
+fi
+
 echo "== rebase pools onto $new_base"
 if [[ ! -d $WORK ]]; then
   git -C "$REPO" worktree add --detach "$WORK" "$pools_tip"
 fi
 cd "$WORK"
 git rebase --abort 2>/dev/null || true
-git checkout --quiet --detach "$pools_tip"
+git checkout --quiet --detach "$rebase_tip"
 git reset --quiet --hard
 git clean -fdq -e node_modules
 if ! git rebase --quiet --onto "$new_base" "$old_base"; then
@@ -69,8 +77,6 @@ if ! git rebase --quiet --onto "$new_base" "$old_base"; then
   git rebase --abort
   fail "rebase onto $new_base has conflicts: $conflicts"
 fi
-candidate=$(git rev-parse HEAD)
-echo "candidate: ${candidate:0:10} ($(git rev-list --count "$new_base"..HEAD) fork commits)"
 
 # Toolchain pinned by upstream: package.json engines.node and packageManager.
 node_version=$(jq -r '.engines.node' package.json)
@@ -89,6 +95,17 @@ flock -w "$HEAVY_WAIT" 9 || fail "heavy-job lock stayed busy for ${HEAVY_WAIT}s"
 
 echo "== install dependencies"
 run 1800 pnpm install --frozen-lockfile || fail "pnpm install failed"
+
+echo "== regenerate the i18n catalogs"
+for app in apps/web apps/mobile apps/desktop; do
+  (cd "$app" && run 600 node node_modules/gt/bin/main.js generate) || fail "gt generate failed in $app"
+done
+if ! git diff --quiet -- 'apps/*/src/i18n/translations'; then
+  git add -- 'apps/*/src/i18n/translations'
+  git commit --quiet --no-verify -m "$GENERATED_SUBJECT"
+fi
+candidate=$(git rev-parse HEAD)
+echo "candidate: ${candidate:0:10} ($(git rev-list --count "$new_base"..HEAD) fork commits)"
 
 echo "== checks on the fork's changes"
 run 2400 pnpm run check:changed || fail "check:changed failed"

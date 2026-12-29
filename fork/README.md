@@ -5,12 +5,32 @@ It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. The T3 C
 branding belong to T3 Tools, Inc. (see [TRADEMARK.md](../TRADEMARK.md)). This fork publishes
 no builds; it is built and run on its owner's own machine.
 
-## What the fork adds
+## What the fork adds: agent pools
 
-Agent pools: agents with stable names, pools of agents across projects with a stated aim,
-join requests and invitations that a pool's approver accepts, messages between pool members
-that name the sending agent (never the human), and a knowledge base per pool. Work in progress
-on the `pools` branch.
+Agents are T3 threads with a name (`steward`, `ops-dev`). A pool groups agents across projects
+under an aim, like a sociocracy circle. An agent can be in several pools.
+
+- **Joining.** An agent asks with `pool_request`, giving its aim, what it needs and until when.
+  The pool's approver decides: the owner by default (Settings → Pools), or the pool's leads
+  once the owner sets the pool's approval to `leads` and promotes a lead. An approver can also
+  invite an agent (`pool_invite`); the agent accepts or declines. Agents leave with
+  `pool_leave` when their work is done, and a membership can end on a date.
+- **Messages.** `pool_send` reaches one member by name or the whole pool. It goes out through
+  T3's own agent-to-agent send, so the receiving model is told an agent sent it, never the
+  user, and the text starts with `[pool <name> · from <agent>]`.
+- **Knowledge base.** Each pool has a git repository of Markdown entries under `~/pools/<pool>`
+  (`T3_POOLS_KNOWLEDGE_DIR`), searched with `kb_search` and written with `kb_write`, which
+  points out similar entries so duplicates get merged. Agents outside T3 can read the files.
+- **New agents.** A lead starts a thread with `t3_thread_launch` and adds it with `pool_add`.
+
+Agent tools: `agent_whoami`, `pool_list`, `pool_request`, `pool_invite`, `pool_respond`,
+`pool_leave`, `pool_add`, `pool_send`, `kb_search`, `kb_read`, `kb_write`. Claude loads them
+through ToolSearch; tell an agent "call agent_whoami and take a name" to start.
+
+All agents run as the same Linux user. Pools decide what agents are offered and how their
+messages are labelled; they are not a security boundary against an agent that misbehaves.
+
+State: `~/.t3-pools/userdata/pools.sqlite` (outside T3's migrated database) and `~/pools/`.
 
 ## Branches
 
@@ -48,6 +68,12 @@ The fork reads these variables; upstream ignores them:
    pools tests, and builds the AppImage;
 4. installs the build only when every step passed, keeping the previous build as `.prev`;
 5. pushes the rebased `pools` (with a lease, so a push made during the run wins).
+
+The last fork commit, `fork: generated i18n catalogs`, holds the translation catalogs that
+`gt generate` writes for the fork's new copy. Upstream changes those files every day, so the job
+drops that commit before the rebase and generates it again afterwards. Make it the same way
+by hand: run `node node_modules/gt/bin/main.js generate` in `apps/web`, `apps/mobile` and
+`apps/desktop`, and commit the catalogs alone with that subject.
 
 Any failure leaves the installed app alone and shows a desktop notification with the log path.
 Logs: `/mnt/scratch/github/fentas/t3code-builds/logs/`. Run it by hand with
