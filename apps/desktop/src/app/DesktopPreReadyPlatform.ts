@@ -349,6 +349,15 @@ export const configureAfterSingleInstanceLock = Effect.fn(
       } catch {}
       // Chromium caches portal identity; set it before any asynchronous initialization.
       Electron.app.setDesktopName(linux.linuxDesktopEntryName);
+      // Fork: a second install never makes itself the t3code:// default (Clerk's bridge asks for it).
+      if (
+        DesktopEarlyElectronStartup.isSecondLinuxInstall(
+          linux.linuxDesktopEntryName,
+          linux.isDevelopment,
+        )
+      ) {
+        Electron.app.setAsDefaultProtocolClient = () => true;
+      }
     }
   });
 });

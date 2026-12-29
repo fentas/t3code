@@ -1,0 +1,12 @@
+[Unit]
+Description=T3 Pools fork: sync with upstream, check, build and install
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/t3-pools/nightly.sh
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=5h

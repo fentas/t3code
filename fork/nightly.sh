@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Nightly job for the fentas/t3code fork:
+#   1. mirror upstream main to the fork's main,
+#   2. rebase `pools` onto the newest upstream nightly tag,
+#   3. check and build the desktop AppImage,
+#   4. install the build only when every step passed (the previous build stays as .prev),
+#   5. push the rebased `pools`.
+# On any failure the installed app is left alone and a desktop notification says why.
+set -euo pipefail
+
+REPO=${T3_POOLS_REPO:-/mnt/scratch/github/fentas/t3code}
+WORK=${T3_POOLS_NIGHTLY_WORKTREE:-/mnt/scratch/github/fentas/t3code-nightly}
+BUILDS=${T3_POOLS_BUILDS:-/mnt/scratch/github/fentas/t3code-builds}
+INSTALL_DIR=$BUILDS/installed
+STORE=${T3_POOLS_PNPM_STORE:-/mnt/scratch/.pnpm-store}
+# Host-wide lock for heavy jobs, shared with the kubehz agents (one heavy job per host).
+HEAVY_LOCK=${T3_POOLS_HEAVY_LOCK:-/tmp/claude-1000/kubehz-heavy.lock}
+HEAVY_WAIT=${T3_POOLS_HEAVY_WAIT:-7200}
+FORCE=${T3_POOLS_FORCE:-0}
+
+stamp=$(date +%Y%m%d-%H%M)
+mkdir -p "$BUILDS/logs" "$INSTALL_DIR"
+log=$BUILDS/logs/nightly-$stamp.log
+exec > >(tee -a "$log") 2>&1
+
+notify() { # urgency, summary, body
+  notify-send -a "T3 Pools nightly" -u "$1" "$2" "$3" 2>/dev/null || true
+}
+fail() {
+  echo "FAILED: $1"
+  notify critical "T3 Pools nightly failed" "$1 — log: $log"
+  exit 1
+}
+trap 'fail "unexpected error at line $LINENO"' ERR
+
+exec 8>"$BUILDS/nightly.lock"
+flock -n 8 || { echo "another nightly run is active"; exit 0; }
+
+echo "== $(date -Is) fetch"
+git -C "$REPO" fetch --quiet upstream --tags --prune
+git -C "$REPO" fetch --quiet origin --prune
+
+echo "== mirror upstream main to origin main"
+git -C "$REPO" push --quiet --force-with-lease=main:"$(git -C "$REPO" rev-parse origin/main)" \
+  origin refs/remotes/upstream/main:refs/heads/main || fail "could not mirror upstream main"
+git -C "$REPO" fetch --quiet origin
+
+new_base=$(git -C "$REPO" describe --tags --abbrev=0 --match 'v*-nightly.*' upstream/main)
+pools_tip=$(git -C "$REPO" rev-parse origin/pools)
+old_base=$(git -C "$REPO" merge-base origin/pools upstream/main)
+echo "newest nightly tag: $new_base; pools tip: ${pools_tip:0:10}; pools base: ${old_base:0:10}"
+
+if [[ $(git -C "$REPO" rev-parse "$new_base^{commit}") == "$old_base" && -f $INSTALL_DIR/built-from && $(cat "$INSTALL_DIR/built-from") == "$pools_tip" && $FORCE != 1 ]]; then
+  echo "nothing new: pools is on $new_base and that build is installed"
+  exit 0
+fi
+
+echo "== rebase pools onto $new_base"
+if [[ ! -d $WORK ]]; then
+  git -C "$REPO" worktree add --detach "$WORK" "$pools_tip"
+fi
+cd "$WORK"
+git rebase --abort 2>/dev/null || true
+git checkout --quiet --detach "$pools_tip"
+git reset --quiet --hard
+git clean -fdq -e node_modules
+if ! git rebase --quiet --onto "$new_base" "$old_base"; then
+  conflicts=$(git diff --name-only --diff-filter=U | head -20 | tr '\n' ' ')
+  git rebase --abort
+  fail "rebase onto $new_base has conflicts: $conflicts"
+fi
+candidate=$(git rev-parse HEAD)
+echo "candidate: ${candidate:0:10} ($(git rev-list --count "$new_base"..HEAD) fork commits)"
+
+# Toolchain pinned by upstream: package.json engines.node and packageManager.
+node_version=$(jq -r '.engines.node' package.json)
+pnpm_version=$(jq -r '.packageManager' package.json | sed 's/^pnpm@//; s/+.*//')
+mise install --quiet "node@$node_version" "pnpm@$pnpm_version"
+run() {
+  systemd-run --user --scope --quiet --collect -p MemoryMax=14G -p MemorySwapMax=0 -- \
+    timeout -k 10 "$1" mise exec "node@$node_version" "pnpm@$pnpm_version" -- \
+    env npm_config_store_dir="$STORE" "${@:2}"
+}
+
+echo "== wait for the heavy-job lock ($HEAVY_LOCK, up to ${HEAVY_WAIT}s)"
+mkdir -p "$(dirname "$HEAVY_LOCK")"
+exec 9>>"$HEAVY_LOCK"
+flock -w "$HEAVY_WAIT" 9 || fail "heavy-job lock stayed busy for ${HEAVY_WAIT}s"
+
+echo "== install dependencies"
+run 1800 pnpm install --frozen-lockfile || fail "pnpm install failed"
+
+echo "== checks on the fork's changes"
+run 2400 pnpm run check:changed || fail "check:changed failed"
+if compgen -G "apps/server/src/pools/*.test.ts" >/dev/null; then
+  run 1800 pnpm exec vp test run apps/server/src/pools || fail "pools tests failed"
+fi
+
+echo "== build the AppImage"
+out=$BUILDS/$stamp
+glibc=$(ldd --version | head -1 | grep -oE "[0-9]+\.[0-9]+$")
+run 3600 env T3CODE_DESKTOP_OUTPUT_DIR="$out" T3CODE_GLIBC_BUILD_CEILING="$glibc" pnpm dist:desktop:linux || fail "desktop build failed"
+flock -u 9
+appimage=$(find "$out" -maxdepth 1 -name '*.AppImage' -print -quit)
+[[ -n $appimage ]] || fail "the build produced no AppImage"
+
+echo "== install $appimage"
+cp "$appimage" "$INSTALL_DIR/T3-Pools.AppImage.new"
+chmod +x "$INSTALL_DIR/T3-Pools.AppImage.new"
+if [[ -f $INSTALL_DIR/T3-Pools.AppImage ]]; then
+  mv -f "$INSTALL_DIR/T3-Pools.AppImage" "$INSTALL_DIR/T3-Pools.AppImage.prev"
+  [[ -f $INSTALL_DIR/built-from ]] && mv -f "$INSTALL_DIR/built-from" "$INSTALL_DIR/built-from.prev"
+fi
+mv -f "$INSTALL_DIR/T3-Pools.AppImage.new" "$INSTALL_DIR/T3-Pools.AppImage"
+echo "$candidate" >"$INSTALL_DIR/built-from"
+echo "$new_base" >"$INSTALL_DIR/built-on-tag"
+
+echo "== push pools"
+if git -C "$REPO" push --quiet --force-with-lease=pools:"$pools_tip" origin "$candidate":refs/heads/pools; then
+  echo "pushed pools ${candidate:0:10}"
+else
+  # Someone pushed to pools during the run; their work wins, the next run rebases it.
+  notify normal "T3 Pools nightly" "Installed ${new_base#v}; pools moved meanwhile, not pushed"
+fi
+
+# Keep the three newest build folders.
+find "$BUILDS" -maxdepth 1 -type d -name '20*' | sort | head -n -3 | xargs -r rm -rf
+find "$BUILDS/logs" -name 'nightly-*.log' -mtime +30 -delete
+
+notify low "T3 Pools updated" "Built on ${new_base#v}. Restart T3 Pools to use it."
+echo "== done $(date -Is)"

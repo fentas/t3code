@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Starts the T3 Pools fork next to the official T3 Code: own data folder, port and desktop entry,
+# no self-update, and it leaves the t3code:// link handler to the official app.
+#   t3-pools             start the installed build
+#   t3-pools --previous  start the build before it (rollback)
+set -euo pipefail
+
+dir=${T3_POOLS_INSTALL_DIR:-/mnt/scratch/github/fentas/t3code-builds/installed}
+app=$dir/T3-Pools.AppImage
+if [[ ${1:-} == --previous ]]; then
+  shift
+  app=$dir/T3-Pools.AppImage.prev
+fi
+[[ -x $app ]] || { echo "t3-pools: no build at $app (run fork/nightly.sh first)" >&2; exit 1; }
+
+export T3CODE_HOME=${T3_POOLS_HOME:-$HOME/.t3-pools}
+export T3CODE_DESKTOP_USER_DATA_DIR=${T3_POOLS_USER_DATA_DIR:-$HOME/.config/t3-pools}
+export T3CODE_PORT=${T3_POOLS_PORT:-3783}
+export T3CODE_DISABLE_AUTO_UPDATE=1
+export T3CODE_LINUX_DESKTOP_ENTRY_NAME=dev.fentas.T3Pools.desktop
+exec "$app" "$@"

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=T3 Pools
+GenericName=Unofficial T3 Code fork with agent pools
+Comment=Unofficial fork based on the T3 Code source code; not affiliated with T3 Tools, Inc.
+Exec=t3-pools %U
+Icon=applications-development
+Terminal=false
+Categories=Development;
+StartupWMClass=dev.fentas.T3Pools

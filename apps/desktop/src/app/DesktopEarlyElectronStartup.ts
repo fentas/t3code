@@ -30,8 +30,18 @@ export interface EarlyLinuxElectronOptions {
   readonly passwordStore: LinuxPasswordStoreSwitch | null;
 }
 
-export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
+const officialLinuxDesktopEntryName = (isDevelopment: boolean): string =>
   isDevelopment ? "com.t3tools.T3Code.Development.desktop" : "com.t3tools.T3Code.desktop";
+
+// Fork: a second install names its own entry, so it never takes over the official app's entry.
+// Read before startup replaces the process environment with the login shell's.
+export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
+  process.env.T3CODE_LINUX_DESKTOP_ENTRY_NAME?.trim() ||
+  officialLinuxDesktopEntryName(isDevelopment);
+
+// Fork: an install under another entry name leaves the desktop entry and t3code:// to the official app.
+export const isSecondLinuxInstall = (entryName: string, isDevelopment: boolean): boolean =>
+  entryName !== officialLinuxDesktopEntryName(isDevelopment);
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();

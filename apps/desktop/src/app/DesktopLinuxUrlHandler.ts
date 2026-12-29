@@ -9,6 +9,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as DesktopAssets from "./DesktopAssets.ts";
+import { isSecondLinuxInstall } from "./DesktopEarlyElectronStartup.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
@@ -425,6 +426,10 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.gen(function* () {
     if (environment.platform !== "linux") {
+      return;
+    }
+    // Fork: a second install leaves the desktop entry and the t3code:// handler to the official app.
+    if (isSecondLinuxInstall(environment.linuxDesktopEntryName, environment.isDevelopment)) {
       return;
     }
     yield* writeDesktopEntry;

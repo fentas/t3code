@@ -200,9 +200,8 @@ const make = Effect.fn("desktop.environment.make")(function* (
     resourcesPath,
     homeDirectory,
     appDataDirectory,
-    userDataDirectoryOverride: isDevelopment
-      ? Option.getOrUndefined(config.userDataDirectoryOverride)
-      : undefined,
+    // Fork: packaged builds honor the override too, so a second install gets its own profile and lock.
+    userDataDirectoryOverride: Option.getOrUndefined(config.userDataDirectoryOverride),
     baseDir,
     configuredT3Home: Option.as(config.t3Home, baseDir),
     stateDir,
