@@ -113,7 +113,8 @@ echo "candidate: ${candidate:0:10} ($(git rev-list --count "$new_base"..HEAD) fo
 echo "== checks on the fork's changes"
 run 2400 pnpm run check:changed || fail "check:changed failed"
 if compgen -G "apps/server/src/pools/*.test.ts" >/dev/null; then
-  run 1800 pnpm exec vp test run apps/server/src/pools || fail "pools tests failed"
+  run 1800 pnpm exec vp test run apps/server/src/pools apps/server/src/mcp/toolkits/pools ||
+    fail "pools tests failed"
 fi
 
 echo "== build the AppImage"
@@ -123,6 +124,36 @@ run 3600 env T3CODE_DESKTOP_OUTPUT_DIR="$out" T3CODE_GLIBC_BUILD_CEILING="$glibc
 flock -u 9
 appimage=$(find "$out" -maxdepth 1 -name '*.AppImage' -print -quit)
 [[ -n $appimage ]] || fail "the build produced no AppImage"
+
+# Checks pass on code that still refuses to start (for example a startup assertion), so start the
+# built server on a scratch home and wait until it answers. Its timeout ends it either way.
+echo "== smoke test: start the server on a scratch home"
+smoke=$(mktemp -d "$BUILDS/smoke.XXXXXX")
+port=$((37100 + RANDOM % 800))
+run 90 node apps/server/src/bin.ts serve --port "$port" --base-dir "$smoke/home" --no-browser \
+  >"$smoke/server.log" 2>&1 &
+smoke_pid=$!
+answered=0
+for _ in $(seq 1 80); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
+  # 503 is the answer while startup still runs; a startup that fails ends the process instead.
+  if [[ $code != 000 && $code != 503 ]]; then answered=1; break; fi
+  kill -0 "$smoke_pid" 2>/dev/null || break
+  sleep 1
+done
+if [[ $answered == 1 ]]; then
+  # Stop the server it started: the owner of its scratch port.
+  owner=$(ss -H -ltnp "sport = :$port" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+  [[ -n $owner ]] && kill "$owner" 2>/dev/null
+fi
+wait "$smoke_pid" 2>/dev/null || true
+if [[ $answered != 1 ]]; then
+  cp "$smoke/server.log" "$BUILDS/logs/smoke-$stamp.log"
+  rm -rf "$smoke"
+  fail "the built server did not start (log: $BUILDS/logs/smoke-$stamp.log)"
+fi
+rm -rf "$smoke"
+echo "server answered on port $port"
 
 echo "== install $appimage"
 cp "$appimage" "$INSTALL_DIR/T3-Pools.AppImage.new"

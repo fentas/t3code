@@ -4,6 +4,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PoolKnowledgeKind } from "@t3tools/contracts/pools";
 import * as Schema from "effect/Schema";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
@@ -44,7 +45,9 @@ const WhoAmITool = Tool.make("agent_whoami", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ListTool = Tool.make("pool_list", {
   description:
@@ -63,7 +66,9 @@ const ListTool = Tool.make("pool_list", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const RequestTool = Tool.make("pool_request", {
   description:
@@ -88,7 +93,9 @@ const RequestTool = Tool.make("pool_request", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const InviteTool = Tool.make("pool_invite", {
   description:
@@ -112,7 +119,9 @@ const InviteTool = Tool.make("pool_invite", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const RespondTool = Tool.make("pool_respond", {
   description:
@@ -135,7 +144,9 @@ const RespondTool = Tool.make("pool_respond", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const LeaveTool = Tool.make("pool_leave", {
   description:
@@ -158,7 +169,9 @@ const LeaveTool = Tool.make("pool_leave", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AddTool = Tool.make("pool_add", {
   description:
@@ -184,7 +197,9 @@ const AddTool = Tool.make("pool_add", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const SendTool = Tool.make("pool_send", {
   description:
@@ -212,7 +227,9 @@ const SendTool = Tool.make("pool_send", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const KnowledgeSearchTool = Tool.make("kb_search", {
   description:
@@ -231,7 +248,9 @@ const KnowledgeSearchTool = Tool.make("kb_search", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const KnowledgeReadTool = Tool.make("kb_read", {
   description: "Read one knowledge base entry of a pool you are in.",
@@ -249,7 +268,9 @@ const KnowledgeReadTool = Tool.make("kb_read", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const KnowledgeWriteTool = Tool.make("kb_write", {
   description:
@@ -275,7 +296,9 @@ const KnowledgeWriteTool = Tool.make("kb_write", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const PoolsToolkit = Toolkit.make(
   WhoAmITool,
