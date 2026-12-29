@@ -100,8 +100,11 @@ echo "== regenerate the i18n catalogs"
 for app in apps/web apps/mobile apps/desktop; do
   (cd "$app" && run 600 node node_modules/gt/bin/main.js generate) || fail "gt generate failed in $app"
 done
-if ! git diff --quiet -- 'apps/*/src/i18n/translations'; then
-  git add -- 'apps/*/src/i18n/translations'
+catalogs=(apps/web/src/i18n/translations apps/mobile/src/i18n/translations apps/desktop/src/i18n/translations)
+# gt writes expanded JSON; the repo keeps its catalogs in its own formatter's layout.
+run 600 pnpm exec vp fmt "${catalogs[@]}" >/dev/null || fail "formatting the catalogs failed"
+if ! git diff --quiet -- "${catalogs[@]}"; then
+  git add -- "${catalogs[@]}"
   git commit --quiet --no-verify -m "$GENERATED_SUBJECT"
 fi
 candidate=$(git rev-parse HEAD)
