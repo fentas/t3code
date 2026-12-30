@@ -119,7 +119,9 @@ fi
 
 echo "== build the AppImage"
 out=$BUILDS/$stamp
-glibc=$(ldd --version | head -1 | grep -oE "[0-9]+\.[0-9]+$")
+# getconf prints one short line; `ldd --version | head -1` dies of SIGPIPE under pipefail at random.
+glibc=$(getconf GNU_LIBC_VERSION)
+glibc=${glibc##* }
 run 3600 env T3CODE_DESKTOP_OUTPUT_DIR="$out" T3CODE_GLIBC_BUILD_CEILING="$glibc" pnpm dist:desktop:linux || fail "desktop build failed"
 flock -u 9
 appimage=$(find "$out" -maxdepth 1 -name '*.AppImage' -print -quit)
