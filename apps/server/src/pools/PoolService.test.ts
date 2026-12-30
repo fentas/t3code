@@ -174,6 +174,15 @@ it.layer(layer)("PoolService", (it) => {
         "codex-ops",
         "steward",
       ]);
+      // The owner can take back an invitation the agent has not answered; the agent is told.
+      yield* service.invite(steward, { pool: "ops", agent: "ed", aim: "Review the ops app" });
+      const open = (yield* service.snapshot()).requests.find(
+        (request) => request.kind === "invite" && request.status === "pending",
+      );
+      assert.isDefined(open);
+      yield* service.act({ _tag: "withdrawRequest", requestId: open!.requestId });
+      const toInvitee = yield* noticesTo(author);
+      assert.isTrue(toInvitee.some((notice) => notice.text.includes("withdrew the invitation")));
     }),
   );
 

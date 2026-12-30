@@ -142,7 +142,7 @@ export type PoolsSnapshot = typeof PoolsSnapshot.Type;
 const Name = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
 const Text = Schema.String.check(Schema.isMaxLength(4000));
 
-/** What the owner does from Settings → Pools. Agents use the MCP tools instead. */
+/** What the owner does on the Pools page. Agents use the MCP tools instead. */
 export const PoolsAction = Schema.Union([
   Schema.TaggedStruct("createPool", {
     name: Name,
@@ -163,6 +163,9 @@ export const PoolsAction = Schema.Union([
     requestId: Schema.String,
     accept: Schema.Boolean,
     note: Schema.optional(Text),
+  }),
+  Schema.TaggedStruct("withdrawRequest", {
+    requestId: Schema.String,
   }),
   Schema.TaggedStruct("addMember", {
     poolId: Schema.String,

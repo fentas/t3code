@@ -638,7 +638,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     } else if (!canDecide(pool, actor, current.at)) {
       return yield* fail(
         pool.approval === "owner"
-          ? `The owner decides who joins ${pool.name}; the request is waiting in Settings → Pools.`
+          ? `The owner decides who joins ${pool.name}; the request is waiting on the Pools page.`
           : `Only a lead of ${pool.name} or the owner decides who joins.`,
       );
     }
@@ -692,6 +692,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       if (request.kind === "pool") yield* sql`DELETE FROM pools WHERE pool_id = ${pool.poolId}`;
       return `Declined.`;
     }
+    if (request.kind === "invite" && actor.kind === "owner")
+      yield* notifyAgent(agent, `[T3 Pools] The owner withdrew the invitation to "${pool.name}".`);
     if (request.kind === "pool") yield* sql`DELETE FROM pools WHERE pool_id = ${pool.poolId}`;
     return "Withdrawn.";
   });
@@ -713,7 +715,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       );
   });
 
-  // ── owner actions (Settings → Pools) ─────────────────────────────────────
+  // ── owner actions (the Pools page) ──────────────────────────────────────
 
   const act = Effect.fn("PoolService.act")(function* (action: PoolsAction) {
     const result = yield* db(
@@ -756,6 +758,14 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
                 action.accept ? "accept" : "decline",
                 action.note,
               );
+            }
+            case "withdrawRequest": {
+              const request = current.requests.find(
+                (candidate) => candidate.requestId === action.requestId,
+              );
+              if (request === undefined || request.status !== "pending")
+                return yield* fail("That request is no longer pending.");
+              return yield* decide(current, OWNER, request, "withdraw", undefined);
             }
             case "addMember": {
               const pool = yield* requirePool(current, action.poolId);
@@ -1009,7 +1019,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
             until: null,
             at: current.at,
           });
-          return `Proposed pool ${created.name}. The owner decides in Settings → Pools (request ${requestId}).`;
+          return `Proposed pool ${created.name}. The owner decides on the Pools page (request ${requestId}).`;
         }
         const pool = yield* requirePool(current, input.pool);
         if (pool.status !== "active") return yield* fail(`Pool ${pool.name} is ${pool.status}.`);
@@ -1038,7 +1048,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
           `[T3 Pools] ${me.name} asks to join "${pool.name}". Aim: ${aim}${input.needs ? ` Needs: ${input.needs}` : ""}${until ? ` Until: ${until}` : ""}. ${answerLine(requestId)}`,
         );
         return pool.approval === "owner"
-          ? `Asked to join ${pool.name}. The owner decides in Settings → Pools (request ${requestId}); you get a notice either way.`
+          ? `Asked to join ${pool.name}. The owner decides on the Pools page (request ${requestId}); you get a notice either way.`
           : `Asked to join ${pool.name}. Its leads were told (request ${requestId}); you get a notice either way.`;
       }),
     );
