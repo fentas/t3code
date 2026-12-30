@@ -85,6 +85,7 @@ const snapshot: PoolsSnapshot = {
   ],
   knowledge: [],
   knowledgeRoot: "/home/test/pools",
+  restart: null,
 };
 
 describe("pools", () => {

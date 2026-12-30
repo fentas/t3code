@@ -1,21 +1,139 @@
 #!/usr/bin/env bash
 # Starts the T3 Pools fork next to the official T3 Code: own data folder, port and desktop entry,
 # no self-update, and it leaves the t3code:// link handler to the official app.
-#   t3-pools             start the installed build
-#   t3-pools --previous  start the build before it (rollback)
+#   t3-pools                     start the installed build
+#   t3-pools --previous          start the build before it (rollback; never restarted onto a newer build)
+#   t3-pools --restart-check     is the running app on the installed build? exit 0 yes, 1 no, 2 not running
+#   t3-pools --restart-app PID   close the app whose server is PID and start it again (the app runs this)
 set -euo pipefail
 
+self=$(readlink -f "${BASH_SOURCE[0]}")
 dir=${T3_POOLS_INSTALL_DIR:-/mnt/scratch/github/fentas/t3code-builds/installed}
-app=$dir/T3-Pools.AppImage
-if [[ ${1:-} == --previous ]]; then
-  shift
-  app=$dir/T3-Pools.AppImage.prev
-fi
-[[ -x $app ]] || { echo "t3-pools: no build at $app (run fork/nightly.sh first)" >&2; exit 1; }
-
 export T3CODE_HOME=${T3_POOLS_HOME:-$HOME/.t3-pools}
 export T3CODE_DESKTOP_USER_DATA_DIR=${T3_POOLS_USER_DATA_DIR:-$HOME/.config/t3-pools}
 export T3CODE_PORT=${T3_POOLS_PORT:-3783}
 export T3CODE_DISABLE_AUTO_UPDATE=1
 export T3CODE_LINUX_DESKTOP_ENTRY_NAME=dev.fentas.T3Pools.desktop
+
+short() { printf '%s' "${1:0:7}"; }
+
+# The T3 Pools server listening on its port.
+server_pid() {
+  ss -ltnpH "sport = :$T3CODE_PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 || true
+}
+
+ppid_of() {
+  local stat ppid
+  stat=$(<"/proc/$1/stat") || return 1
+  stat=${stat##*) } # the fields after "(comm) "
+  read -r _ ppid _ <<<"$stat"
+  echo "$ppid"
+}
+
+wait_gone() { # pid seconds
+  local i
+  for ((i = 0; i < $2 * 2; i++)); do
+    kill -0 "$1" 2>/dev/null || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+restart_check() {
+  local installed pid running started built plan status deadline notes
+  installed=$(cat "$dir/built-from" 2>/dev/null || true)
+  pid=$(server_pid)
+  if [[ -z $pid ]]; then
+    echo "T3 Pools is not running. Installed build: $(short "$installed")"
+    return 2
+  fi
+  running=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | sed -n 's/^T3_POOLS_BUILD=//p' || true)
+  if [[ -z $running ]]; then
+    # Started before the launcher exported its build: compare the install time with the start time.
+    started=$(($(date +%s) - $(ps -o etimes= -p "$pid" | tr -d ' ')))
+    built=$(stat -c %Y "$dir/T3-Pools.AppImage" 2>/dev/null || echo 0)
+    if ((built > started)); then
+      echo "Running:   a build from before $(date -d "@$built" +%H:%M) (no restart support yet)"
+      echo "Installed: $(short "$installed")"
+      echo "Restart needed: close T3 Pools and open it again."
+      return 1
+    fi
+    echo "T3 Pools runs the installed build $(short "$installed")."
+    return 0
+  fi
+  echo "Running:   $(short "$running")"
+  echo "Installed: $(short "$installed")"
+  if [[ $running == "$installed" ]]; then
+    echo "Up to date."
+    return 0
+  fi
+  plan=$(sqlite3 -readonly "file:$T3CODE_HOME/userdata/pools.sqlite?mode=ro" \
+    "SELECT status || ' ' || deadline || ' ' || (SELECT count(*) FROM pool_restart_continue) FROM pool_restart" 2>/dev/null || true)
+  if [[ -z $plan ]]; then
+    echo "Restart needed. T3 Pools plans it within a minute."
+  else
+    read -r status deadline notes <<<"$plan"
+    case $status in
+      planned) echo "Restart needed. Planned for $(date -d "$deadline" +%H:%M) at the latest; $notes session(s) go on by themselves afterwards." ;;
+      restarting) echo "Restarting now." ;;
+      skipped) echo "Restart needed, but this build was skipped on the Pools page." ;;
+    esac
+  fi
+  return 1
+}
+
+restart_app() {
+  local pid=$1 exe parent
+  exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || { echo "t3-pools: process $pid is gone" >&2; return 0; }
+  # The server runs under the app's main process from the same binary: close the topmost one.
+  while parent=$(ppid_of "$pid") && ((parent > 1)) && [[ $(readlink "/proc/$parent/exe" 2>/dev/null) == "$exe" ]]; do
+    pid=$parent
+  done
+  echo "t3-pools: closing the app (pid $pid)"
+  kill -TERM "$pid"
+  # A second TERM ends a shutdown that stalls.
+  if ! wait_gone "$pid" 60; then
+    kill -TERM "$pid" 2>/dev/null || true
+    if ! wait_gone "$pid" 20; then
+      notify-send --app-name="T3 Pools" "T3 Pools did not close" "Close it by hand and open it again to use the new build." || true
+      return 1
+    fi
+  fi
+  # The new server needs the port.
+  for _ in {1..40}; do
+    [[ -z $(server_pid) ]] && break
+    sleep 0.5
+  done
+  echo "t3-pools: starting the app again"
+  # A unit of its own, so the app outlives this restart unit.
+  systemd-run --user --collect --quiet --slice=app.slice --unit="app-t3-pools-$(date +%s)" \
+    --description="T3 Pools" -- "$self"
+}
+
+case ${1:-} in
+  --restart-check)
+    rc=0
+    restart_check || rc=$?
+    exit "$rc"
+    ;;
+  --restart-app)
+    restart_app "${2:?usage: t3-pools --restart-app PID}"
+    exit
+    ;;
+esac
+
+app=$dir/T3-Pools.AppImage
+build_file=$dir/built-from
+if [[ ${1:-} == --previous ]]; then
+  shift
+  app=$dir/T3-Pools.AppImage.prev
+  build_file=$dir/built-from.prev
+fi
+[[ -x $app ]] || { echo "t3-pools: no build at $app (run fork/nightly.sh first)" >&2; exit 1; }
+
+# The app's restart check compares this with the installed build (apps/server/src/pools/PoolRestart.ts).
+if build=$(cat "$build_file" 2>/dev/null) && [[ -n $build ]]; then
+  export T3_POOLS_BUILD=$build
+fi
+export T3_POOLS_LAUNCHER=$self
 exec "$app" "$@"

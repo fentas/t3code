@@ -14,7 +14,9 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
+import * as PoolRestart from "./PoolRestart.ts";
 import * as PoolService from "./PoolService.ts";
+import { PoolThreads } from "./PoolThreads.ts";
 
 const steward = ThreadId.make("thread:steward");
 const author = ThreadId.make("thread:author");
@@ -29,18 +31,21 @@ const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pools-test-" });
   const database = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
-  const threads = PoolService.PoolThreads.of({
+  const threads = PoolThreads.of({
     describe: (threadId) => Effect.succeed({ title: `title of ${threadId}`, projectId: project }),
     notify: (to, text) => Ref.update(notices, (all) => [...all, { to, text }]),
   });
   const knowledge = yield* PoolKnowledge.make(root);
-  const service = yield* PoolService.make(Context.get(database, SqlClient.SqlClient)).pipe(
-    Effect.provideService(PoolService.PoolThreads, threads),
+  const sql = Context.get(database, SqlClient.SqlClient);
+  const restart = yield* PoolRestart.make(sql).pipe(Effect.provideService(PoolThreads, threads));
+  const service = yield* PoolService.make(sql).pipe(
+    Effect.provideService(PoolThreads, threads),
     Effect.provideService(PoolKnowledge.PoolKnowledge, knowledge),
+    Effect.provideService(PoolRestart.PoolRestart, restart),
   );
   const noticesTo = (threadId: ThreadId) =>
     Ref.get(notices).pipe(Effect.map((all) => all.filter((notice) => notice.to === threadId)));
-  return { service, noticesTo, root };
+  return { service, noticesTo, root, restart };
 });
 
 const layer = Layer.mergeAll(

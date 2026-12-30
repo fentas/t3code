@@ -29,10 +29,12 @@ function usePrimaryPoolsSnapshot(environmentId: EnvironmentId | null) {
   );
 }
 
-/** How many pool requests wait for the owner on this machine. */
+/** How many things wait for the owner on this machine: pool requests, and a planned restart. */
 export function usePoolsWaitingCount(): number {
   const snapshot = usePrimaryPoolsSnapshot(usePrimaryEnvironmentId());
-  return snapshot ? poolsOwnerQueue(snapshot).length : 0;
+  if (!snapshot) return 0;
+  const restart = snapshot.restart?.status === "planned" ? 1 : 0;
+  return poolsOwnerQueue(snapshot).length + restart;
 }
 
 export function PoolsSidebarIcon({ waiting }: { readonly waiting: number }) {

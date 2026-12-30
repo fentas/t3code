@@ -502,6 +502,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   kb_search: tool(["Search", "Searching", "Searched", "pool knowledge"], "pools"),
   kb_read: tool(["Read", "Reading", "Read", "pool knowledge"], "pools"),
   kb_write: tool(["Write", "Writing", "Wrote", "pool knowledge"], "pools"),
+  restart_continue: tool(["Leave", "Leaving", "Left", "a note for after the restart"], "pools"),
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */

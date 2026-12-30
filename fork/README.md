@@ -24,7 +24,8 @@ under an aim, like a sociocracy circle. An agent can be in several pools.
 - **New agents.** A lead starts a thread with `t3_thread_launch` and adds it with `pool_add`.
 
 Agent tools: `agent_whoami`, `pool_list`, `pool_request`, `pool_invite`, `pool_respond`,
-`pool_leave`, `pool_add`, `pool_send`, `kb_search`, `kb_read`, `kb_write`. Claude loads them
+`pool_leave`, `pool_add`, `pool_send`, `kb_search`, `kb_read`, `kb_write`, and
+`restart_continue` (see [Restarts onto a new build](#restarts-onto-a-new-build)). Claude loads them
 through ToolSearch; tell an agent "call agent_whoami and take a name" to start.
 
 The owner works on the **Pools page** (the people icon in the sidebar footer; it gets a dot when
@@ -91,4 +92,30 @@ Logs: `/mnt/scratch/github/fentas/t3code-builds/logs/`. Run it by hand with
 `systemctl --user start t3-pools-nightly.service`; `T3_POOLS_FORCE=1 fork/nightly.sh` rebuilds
 even when nothing changed.
 
-Install or update the launcher, desktop entry and timer with `fork/install.sh`.
+Install or update the launcher, desktop entry and timer with `fork/install.sh`. The nightly
+job also installs the launcher of each build it installs.
+
+## Restarts onto a new build
+
+A running app keeps the code it started with, so a new build needs a restart. The app plans it
+itself (`apps/server/src/pools/PoolRestart.ts`):
+
+1. Every 20 seconds the server compares the build it started from (`T3_POOLS_BUILD`, set by
+   the launcher) with the installed one (`built-from` next to the AppImage).
+2. When they differ, it plans a restart in 15 minutes and tells every live agent session, in
+   its running turn or as a new one. An agent that wants to go on by itself after the restart
+   calls `restart_continue` with a note; it can change or take back the note until then.
+3. The Pools page shows the plan with **Restart now**, **Postpone 1 hour** and **Skip this
+   build**, and a desktop notification says when it happens.
+4. The restart comes at the deadline, or sooner once no agent has worked for 3 minutes (never
+   before 3 minutes after the notice). The server starts `t3-pools --restart-app` in a user
+   unit of its own; that closes the app like Quit and starts it again.
+5. On the new build, each note comes back to its thread as a new message. A skipped restart
+   sends the notes back at once.
+
+The restart ends every provider session, including things that lived only in it, such as an
+agent's session crons. Threads and their history stay. An app started with `--previous` never
+restarts onto a newer build, and an app started without the launcher has no restart check.
+
+`t3-pools --restart-check` tells whether the running app is on the installed build (exit 0),
+needs a restart (exit 1) or is not running (exit 2), and shows a planned restart.

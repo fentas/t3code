@@ -71,7 +71,9 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 // Fork: agent pools.
+import * as PoolRestart from "../pools/PoolRestart.ts";
 import * as PoolService from "../pools/PoolService.ts";
+import * as PoolThreads from "../pools/PoolThreads.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -340,9 +342,10 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
-// Fork: agent pools; notices reach threads through thread management.
-const layerPoolsProvided = PoolService.layer.pipe(
-  Layer.provide(PoolService.layerThreads.pipe(Layer.provide(layerThreadManagementProvided))),
+// Fork: agent pools; notices reach threads through thread management. The restart check runs here too.
+const layerPoolsProvided = Layer.merge(PoolService.layer, PoolRestart.layerDaemon).pipe(
+  Layer.provideMerge(PoolRestart.layer),
+  Layer.provide(PoolThreads.layer.pipe(Layer.provide(layerThreadManagementProvided))),
   Layer.provide(ProcessRunner.layer),
 );
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(

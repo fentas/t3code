@@ -5,6 +5,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { PoolsError } from "@t3tools/contracts/pools";
 import * as Effect from "effect/Effect";
 
+import * as PoolRestart from "../../../pools/PoolRestart.ts";
 import * as PoolService from "../../../pools/PoolService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -126,6 +127,17 @@ const handlers = {
   ),
   kb_write: McpToolAccess.actsAsCaller((input) =>
     asCaller((caller, pools) => pools.writeKnowledge(caller, input)),
+  ),
+  // Any thread may leave a note, named agent or not: the restart ends every live session.
+  restart_continue: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "T3 Pools");
+      const restart = yield* PoolRestart.PoolRestart;
+      return yield* restart
+        .registerContinue(thread.thread.threadId, input.note)
+        .pipe(Effect.mapError(toFailure), Effect.map(message));
+    }),
   ),
 } satisfies McpToolAccess.Handlers<typeof PoolsToolkit.tools>;
 

@@ -24,6 +24,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { AddMemberDialog, CreatePoolDialog, NameAgentDialog } from "./poolsDialogs";
 import { PoolsAgents } from "./PoolsAgents";
 import { PoolsInbox } from "./PoolsInbox";
+import { PoolsRestartBanner } from "./PoolsRestartBanner";
 import { PoolStatusDot, usePoolsAct, usePoolsLive } from "./poolsShared";
 import { POOL_TABS, type PoolTab, PoolView } from "./PoolView";
 
@@ -187,6 +188,11 @@ export function PoolsPage() {
           ) : null}
           <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
             <WorkspacePageContainer width="expanded" className="min-h-full">
+              {snapshot !== null && snapshot.restart !== null ? (
+                <div className="mb-2">
+                  <PoolsRestartBanner snapshot={snapshot} canAct={canAct} act={act} />
+                </div>
+              ) : null}
               {body}
             </WorkspacePageContainer>
           </div>

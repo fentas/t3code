@@ -1,8 +1,9 @@
 // Fork: agent pools. Names bound to T3 threads, pools across projects, join requests and invitations.
 // State lives in its own pools.sqlite, outside T3's migrated database, so upstream migrations never
 // collide with it. Messages go out as agent-to-agent thread messages (mcp/toolkits/pools).
-import { CommandId, MessageId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  isPoolsRestartAction,
   POOLS_OWNER,
   PoolsError,
   type Pool,
@@ -35,8 +36,9 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
+import * as PoolRestart from "./PoolRestart.ts";
+import { PoolThreads } from "./PoolThreads.ts";
 import {
   actorKey,
   canDecide,
@@ -49,18 +51,6 @@ import {
   OWNER,
   type PoolActor,
 } from "./poolRules.ts";
-
-/** The threads pools point at: their titles, and a way to post the pool's notices into them. */
-export class PoolThreads extends Context.Service<
-  PoolThreads,
-  {
-    readonly describe: (
-      threadId: ThreadId,
-    ) => Effect.Effect<{ readonly title: string; readonly projectId: ProjectId } | null>;
-    /** Queues a T3 Pools notice in the thread. It reads as from T3 Code, never from the user. */
-    readonly notify: (threadId: ThreadId, text: string) => Effect.Effect<void>;
-  }
->()("t3/pools/PoolService/PoolThreads") {}
 
 export interface WhoAmI {
   readonly agent: PoolAgent | null;
@@ -338,6 +328,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* PoolThreads;
   const knowledge = yield* PoolKnowledge.PoolKnowledge;
+  const restart = yield* PoolRestart.PoolRestart;
   const changes = yield* PubSub.sliding<void>(1);
   const changed = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
 
@@ -485,6 +476,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       messages: current.messages,
       knowledge: entries.flat(),
       knowledgeRoot: knowledge.root,
+      restart: yield* restart.current.pipe(Effect.orElseSucceed(() => null)),
     } satisfies PoolsSnapshot;
   });
 
@@ -492,9 +484,13 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     Stream.unwrap(
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changes);
+        const restartChanges = yield* PubSub.subscribe(restart.changes);
         return Stream.concat(
           Stream.fromEffect(snapshot()),
-          Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => snapshot())),
+          Stream.merge(
+            Stream.fromSubscription(subscription),
+            Stream.fromSubscription(restartChanges),
+          ).pipe(Stream.mapEffect(() => snapshot())),
         );
       }),
     );
@@ -718,6 +714,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   // ── owner actions (the Pools page) ──────────────────────────────────────
 
   const act = Effect.fn("PoolService.act")(function* (action: PoolsAction) {
+    // A restart is not pool state; its service keeps it and tells the agents.
+    if (isPoolsRestartAction(action)) return yield* restart.act(action);
     const result = yield* db(
       sql.withTransaction(
         Effect.gen(function* () {
@@ -1366,54 +1364,6 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     writeKnowledge,
   });
 });
-
-/** Production thread access: titles from the shell, notices as T3 Code system messages. */
-export const layerThreads = Layer.effect(
-  PoolThreads,
-  Effect.gen(function* () {
-    const management = yield* ThreadManagement.ThreadManagementService;
-    const random = yield* SecureRandom.SecureRandom;
-    return PoolThreads.of({
-      describe: Effect.fn("PoolThreads.describe")((threadId: ThreadId) =>
-        management.getThreadShell(threadId).pipe(
-          Effect.map((shell) =>
-            shell === null || shell.archivedAt !== null
-              ? null
-              : { title: shell.title, projectId: shell.projectId },
-          ),
-          Effect.orElseSucceed(() => null),
-        ),
-      ),
-      notify: Effect.fn("PoolThreads.notify")(
-        function* (threadId: ThreadId, text: string) {
-          const shell = yield* management.getThreadShell(threadId);
-          if (shell === null || shell.archivedAt !== null) return;
-          const id = yield* random.uuidV4();
-          yield* management.sendToThread({
-            projectId: shell.projectId,
-            commandId: CommandId.make(`pools:${id}`),
-            threadId,
-            messageId: MessageId.make(`pools:${id}`),
-            text,
-            attachments: [],
-            mode: "queue",
-            createdBy: "system",
-            creationSource: "server",
-          });
-        },
-        (effect, threadId) =>
-          effect.pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("pool notice was not delivered", {
-                threadId,
-                message: error.message,
-              }),
-            ),
-          ),
-      ),
-    });
-  }),
-);
 
 /** `pools.sqlite` next to T3's own database, with a private SQL client. */
 export const layer = Layer.effect(

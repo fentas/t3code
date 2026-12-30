@@ -3,7 +3,8 @@
 #   1. mirror upstream main to the fork's main,
 #   2. rebase `pools` onto the newest upstream nightly tag,
 #   3. check and build the desktop AppImage,
-#   4. install the build only when every step passed (the previous build stays as .prev),
+#   4. install the build and its launcher only when every step passed (the previous build stays as
+#      .prev); the running app sees the new build and plans its own restart (PoolRestart.ts),
 #   5. push the rebased `pools`.
 # On any failure the installed app is left alone and a desktop notification says why.
 set -euo pipefail
@@ -167,6 +168,9 @@ fi
 mv -f "$INSTALL_DIR/T3-Pools.AppImage.new" "$INSTALL_DIR/T3-Pools.AppImage"
 echo "$candidate" >"$INSTALL_DIR/built-from"
 echo "$new_base" >"$INSTALL_DIR/built-on-tag"
+# The launcher's restart helper must match the build that calls it.
+install -Dm755 "$WORK/fork/t3-pools" "$HOME/.local/bin/t3-pools"
+"$HOME/.local/bin/t3-pools" --restart-check || true
 
 echo "== push pools"
 if git -C "$REPO" push --quiet --force-with-lease=pools:"$pools_tip" origin "$candidate":refs/heads/pools; then
@@ -180,5 +184,4 @@ fi
 find "$BUILDS" -maxdepth 1 -type d -name '20*' | sort | head -n -3 | xargs -r rm -rf
 find "$BUILDS/logs" -name 'nightly-*.log' -mtime +30 -delete
 
-notify low "T3 Pools updated" "Built on ${new_base#v}. Restart T3 Pools to use it."
 echo "== done $(date -Is)"

@@ -9,6 +9,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PoolRestart from "../../../pools/PoolRestart.ts";
 import * as PoolService from "../../../pools/PoolService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
@@ -300,6 +301,32 @@ const KnowledgeWriteTool = Tool.make("kb_write", {
   // Every pool tool acts as the calling thread's agent, so outside clients are not offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const RestartContinueTool = Tool.make("restart_continue", {
+  description:
+    "When T3 Pools announces a restart, leave a short note of what to do next: after the restart it comes back to this thread as a new message, so you go on by yourself. Call again to change the note; an empty note takes it back.",
+  parameters: Schema.Struct({
+    note: Schema.String.check(Schema.isMaxLength(4000)).annotate({
+      description:
+        "What to do after the restart, e.g. 'Rerun the staging tests and report to steward'. Include anything that lived only in your session, such as crons to set up again.",
+    }),
+  }),
+  success: Result,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    PoolRestart.PoolRestart,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Go on after the restart")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  // It acts as the calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const PoolsToolkit = Toolkit.make(
   WhoAmITool,
   ListTool,
@@ -312,4 +339,5 @@ export const PoolsToolkit = Toolkit.make(
   KnowledgeSearchTool,
   KnowledgeReadTool,
   KnowledgeWriteTool,
+  RestartContinueTool,
 );

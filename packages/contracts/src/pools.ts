@@ -126,6 +126,32 @@ export const PoolKnowledgeEntry = Schema.Struct({
 });
 export type PoolKnowledgeEntry = typeof PoolKnowledgeEntry.Type;
 
+/** A thread that asked to go on by itself after the restart, and what it will be told. */
+export const PoolsRestartContinue = Schema.Struct({
+  threadId: ThreadId,
+  /** The thread's title, or null when the thread is gone. */
+  title: Schema.NullOr(Schema.String),
+  note: Schema.String,
+  registeredAt: Schema.String,
+});
+export type PoolsRestartContinue = typeof PoolsRestartContinue.Type;
+
+/**
+ * A restart onto a newer installed build. `planned`: it happens at `deadline`, or after `earliest`
+ * once no agent has worked for a while. `skipped`: the owner keeps this build. `restarting`: the app
+ * is closing.
+ */
+export const PoolsRestart = Schema.Struct({
+  build: Schema.String,
+  fromBuild: Schema.String,
+  status: Schema.Literals(["planned", "skipped", "restarting"]),
+  announcedAt: Schema.String,
+  earliest: Schema.String,
+  deadline: Schema.String,
+  continuing: Schema.Array(PoolsRestartContinue),
+});
+export type PoolsRestart = typeof PoolsRestart.Type;
+
 export const PoolsSnapshot = Schema.Struct({
   agents: Schema.Array(PoolAgent),
   pools: Schema.Array(Pool),
@@ -136,6 +162,8 @@ export const PoolsSnapshot = Schema.Struct({
   knowledge: Schema.Array(PoolKnowledgeEntrySummary),
   /** The folder holding one git repository per pool. */
   knowledgeRoot: Schema.String,
+  /** A restart onto a newer build, while one is planned or skipped. */
+  restart: Schema.NullOr(PoolsRestart),
 });
 export type PoolsSnapshot = typeof PoolsSnapshot.Type;
 
@@ -193,8 +221,20 @@ export const PoolsAction = Schema.Union([
   }),
   Schema.TaggedStruct("removeAgent", { agentId: Schema.String }),
   Schema.TaggedStruct("deleteKnowledge", { poolId: Schema.String, slug: Schema.String }),
+  Schema.TaggedStruct("restartNow", {}),
+  Schema.TaggedStruct("postponeRestart", {}),
+  Schema.TaggedStruct("skipRestart", {}),
 ]);
 export type PoolsAction = typeof PoolsAction.Type;
+
+export type PoolsRestartAction = Extract<
+  PoolsAction,
+  { readonly _tag: "restartNow" | "postponeRestart" | "skipRestart" }
+>;
+export const isPoolsRestartAction = (action: PoolsAction): action is PoolsRestartAction =>
+  action._tag === "restartNow" ||
+  action._tag === "postponeRestart" ||
+  action._tag === "skipRestart";
 
 export const PoolsActionInput = Schema.Struct({ action: PoolsAction });
 export type PoolsActionInput = typeof PoolsActionInput.Type;
