@@ -46,6 +46,8 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+// Fork: agent pools.
+import { PoolsSidebarIcon, usePoolsWaitingCount } from "../pools/PoolsChrome";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -277,6 +279,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   };
 
+  // Fork: agent pools.
+  const poolsWaiting = usePoolsWaitingCount();
+  const handlePoolsClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/pools" });
+  };
+
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -337,6 +346,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
+          {/* Fork: agent pools. */}
+          <SidebarUtilityItem
+            icon={<PoolsSidebarIcon waiting={poolsWaiting} />}
+            label={
+              poolsWaiting > 0
+                ? gt`Pools, ${{ count: poolsWaiting }} waiting for you`
+                : gt({ context: "sidebar link to agent pools" })`Pools`
+            }
+            onClick={handlePoolsClick}
+          />
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}

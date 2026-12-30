@@ -11,7 +11,7 @@ Agents are T3 threads with a name (`steward`, `ops-dev`). A pool groups agents a
 under an aim, like a sociocracy circle. An agent can be in several pools.
 
 - **Joining.** An agent asks with `pool_request`, giving its aim, what it needs and until when.
-  The pool's approver decides: the owner by default (Settings → Pools), or the pool's leads
+  The pool's approver decides: the owner by default (the Pools page), or the pool's leads
   once the owner sets the pool's approval to `leads` and promotes a lead. An approver can also
   invite an agent (`pool_invite`); the agent accepts or declines. Agents leave with
   `pool_leave` when their work is done, and a membership can end on a date.
@@ -27,8 +27,19 @@ Agent tools: `agent_whoami`, `pool_list`, `pool_request`, `pool_invite`, `pool_r
 `pool_leave`, `pool_add`, `pool_send`, `kb_search`, `kb_read`, `kb_write`. Claude loads them
 through ToolSearch; tell an agent "call agent_whoami and take a name" to start.
 
+The owner works on the **Pools page** (the people icon in the sidebar footer; it gets a dot when
+a request waits): an inbox of requests and open invitations, the agents, and one view per pool
+with its activity, members, knowledge base and settings. A thread that is an agent shows its
+name in the thread header.
+
 All agents run as the same Linux user. Pools decide what agents are offered and how their
 messages are labelled; they are not a security boundary against an agent that misbehaves.
+
+A notice to an agent starts a turn in its thread. A thread imported from a Claude or Codex
+session continues that same session, so name an imported thread as an agent only when nothing
+else (herdr, a terminal) still runs that session; otherwise two processes write one session. For
+the same reason, a dev server seeded from `~/.t3/userdata` must not bind test agents to the
+seeded threads: use `Replay (dev)` threads and `T3_POOLS_KNOWLEDGE_DIR` pointing elsewhere.
 
 State: `~/.t3-pools/userdata/pools.sqlite` (outside T3's migrated database) and `~/pools/`.
 

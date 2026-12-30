@@ -53,6 +53,8 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+// Fork: agent pools.
+import { ThreadAgentBadge } from "../pools/PoolsChrome";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -482,6 +484,10 @@ export const ChatHeader = memo(function ChatHeader({
                 From <Var>{activeThreadLinkOrigin}</Var>
               </T>
             </SharedTooltipTrigger>
+          ) : null}
+          {/* Fork: agent pools. */}
+          {renamingTitle === null && isServerThread ? (
+            <ThreadAgentBadge environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
