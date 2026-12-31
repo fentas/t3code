@@ -14,13 +14,21 @@ import {
 } from "./poolRules.ts";
 
 const at = "2026-12-30T12:00:00.000Z";
-const lead = { agentId: "lead", role: "lead" as const, aim: "", joinedAt: at, expiresAt: null };
+const lead = {
+  agentId: "lead",
+  role: "lead" as const,
+  aim: "",
+  joinedAt: at,
+  expiresAt: null,
+  via: null,
+};
 const member = {
   agentId: "member",
   role: "member" as const,
   aim: "",
   joinedAt: at,
   expiresAt: null,
+  via: null,
 };
 const expiredLead = { ...lead, agentId: "old", expiresAt: "2026-01-01T00:00:00.000Z" };
 

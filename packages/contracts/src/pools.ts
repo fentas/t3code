@@ -43,6 +43,34 @@ export const PoolKnowledgeKind = Schema.Literals([
 ]);
 export type PoolKnowledgeKind = typeof PoolKnowledgeKind.Type;
 
+/** The rule an agent joined a pool by, when it joined without a request or an invitation. */
+export const PoolAutoJoinVia = Schema.Literals(["project", "repository", "machine", "startedBy"]);
+export type PoolAutoJoinVia = typeof PoolAutoJoinVia.Type;
+
+/**
+ * Who joins a pool by themselves. Only threads with an agent name join, except threads a member
+ * starts, which get a name from their parent. Members who joined by a rule leave when it stops
+ * matching; a message to all members reaches them in their next turn instead of starting one.
+ */
+export const PoolAutoJoin = Schema.Struct({
+  /** Agents on this machine. */
+  machine: Schema.Boolean,
+  /** Agents whose thread is in one of the pool's projects. */
+  projects: Schema.Boolean,
+  /** Agents in any checkout of the git repositories of the pool's projects. */
+  repositories: Schema.Boolean,
+  /** Threads that a member starts, such as delegated tasks. */
+  startedByMembers: Schema.Boolean,
+});
+export type PoolAutoJoin = typeof PoolAutoJoin.Type;
+
+export const NO_AUTO_JOIN: PoolAutoJoin = {
+  machine: false,
+  projects: false,
+  repositories: false,
+  startedByMembers: false,
+};
+
 /** The owner of this environment, as opposed to an agent id, in `createdBy`/`decidedBy` fields. */
 export const POOLS_OWNER = "owner";
 
@@ -63,6 +91,8 @@ export const PoolMember = Schema.Struct({
   aim: Schema.String,
   joinedAt: Schema.String,
   expiresAt: Schema.NullOr(Schema.String),
+  /** The auto-join rule it joined by; null when it was invited, added or accepted. */
+  via: Schema.NullOr(PoolAutoJoinVia),
 });
 export type PoolMember = typeof PoolMember.Type;
 
@@ -74,6 +104,7 @@ export const Pool = Schema.Struct({
   approval: PoolApproval,
   knowledgeWrite: PoolKnowledgeWrite,
   projectIds: Schema.Array(ProjectId),
+  autoJoin: PoolAutoJoin,
   createdBy: Schema.String,
   createdAt: Schema.String,
   members: Schema.Array(PoolMember),
@@ -164,6 +195,8 @@ export const PoolsSnapshot = Schema.Struct({
   knowledgeRoot: Schema.String,
   /** A restart onto a newer build, while one is planned or skipped. */
   restart: Schema.NullOr(PoolsRestart),
+  /** This machine's name, as the machine auto-join rule shows it. */
+  machine: Schema.String,
 });
 export type PoolsSnapshot = typeof PoolsSnapshot.Type;
 
@@ -186,7 +219,10 @@ export const PoolsAction = Schema.Union([
     knowledgeWrite: Schema.optional(PoolKnowledgeWrite),
     projectIds: Schema.optional(Schema.Array(ProjectId)),
     status: Schema.optional(PoolStatus),
+    autoJoin: Schema.optional(PoolAutoJoin),
   }),
+  /** Says who would join and leave under these rules; changes nothing. */
+  Schema.TaggedStruct("previewAutoJoin", { poolId: Schema.String, autoJoin: PoolAutoJoin }),
   Schema.TaggedStruct("decideRequest", {
     requestId: Schema.String,
     accept: Schema.Boolean,

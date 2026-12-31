@@ -22,6 +22,15 @@ under an aim, like a sociocracy circle. An agent can be in several pools.
   (`T3_POOLS_KNOWLEDGE_DIR`), searched with `kb_search` and written with `kb_write`, which
   points out similar entries so duplicates get merged. Agents outside T3 can read the files.
 - **New agents.** A lead starts a thread with `t3_thread_launch` and adds it with `pool_add`.
+- **Auto-join.** The owner can let agents join a pool without asking (pool settings, off by
+  default): agents in the pool's projects, agents in other checkouts of the same git
+  repositories, every agent on this machine, and threads that members start. A thread a member
+  starts gets a name from its parent (`steward-eval-oracles`). Only threads with an agent name
+  join by the other rules. Members who joined by a rule are marked `auto` and leave when the rule
+  stops matching (the thread is archived, moves, or its parent leaves). A message to all members
+  does not start a turn for them: it is held and steered into their next running turn. An agent
+  that is removed or leaves stays out until the owner adds it again. The rules run when they are
+  saved and every 30 seconds; the settings show who would join before you save.
 
 Agent tools: `agent_whoami`, `pool_list`, `pool_request`, `pool_invite`, `pool_respond`,
 `pool_leave`, `pool_add`, `pool_send`, `kb_search`, `kb_read`, `kb_write`, and

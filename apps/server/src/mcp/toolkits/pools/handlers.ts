@@ -96,12 +96,17 @@ const handlers = {
           result.reason === undefined ? [] : [{ agent: result.target.name, reason: result.reason }],
         );
         yield* pools.recordSend(plan, delivered, input.message).pipe(Effect.mapError(toFailure));
+        const sent =
+          failed.length === 0
+            ? `Sent to ${delivered.map((agent) => agent.name).join(", ") || "nobody awake"} in ${plan.pool}.`
+            : `Sent to ${delivered.length} of ${plan.targets.length} members of ${plan.pool}.`;
         return {
           message:
-            failed.length === 0
-              ? `Sent to ${delivered.map((agent) => agent.name).join(", ")} in ${plan.pool}.`
-              : `Sent to ${delivered.length} of ${plan.targets.length} members of ${plan.pool}.`,
+            plan.held.length === 0
+              ? sent
+              : `${sent} ${plan.held.length} member(s) who joined by an auto-join rule read it during their next turn.`,
           delivered: delivered.map((agent) => agent.name),
+          held: plan.held.map((agent) => agent.name),
           failed,
         };
       }),

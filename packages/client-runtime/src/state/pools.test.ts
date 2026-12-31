@@ -1,6 +1,11 @@
 // Fork: agent pools.
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { Pool, PoolRequest, PoolsSnapshot } from "@t3tools/contracts/pools";
+import {
+  NO_AUTO_JOIN,
+  type Pool,
+  type PoolRequest,
+  type PoolsSnapshot,
+} from "@t3tools/contracts/pools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { poolsInbox, poolsTimeline } from "./pools.ts";
@@ -13,6 +18,7 @@ const pool: Pool = {
   approval: "owner",
   knowledgeWrite: "members",
   projectIds: [],
+  autoJoin: NO_AUTO_JOIN,
   createdBy: "owner",
   createdAt: "2026-12-29T10:00:00.000Z",
   members: [
@@ -22,6 +28,7 @@ const pool: Pool = {
       aim: "Plan",
       joinedAt: "2026-12-29T10:05:00.000Z",
       expiresAt: null,
+      via: null,
     },
   ],
 };
@@ -86,6 +93,7 @@ const snapshot: PoolsSnapshot = {
   knowledge: [],
   knowledgeRoot: "/home/test/pools",
   restart: null,
+  machine: "testbox",
 };
 
 describe("pools", () => {

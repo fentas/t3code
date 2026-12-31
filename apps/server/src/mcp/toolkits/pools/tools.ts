@@ -204,7 +204,7 @@ const AddTool = Tool.make("pool_add", {
 
 const SendTool = Tool.make("pool_send", {
   description:
-    "Message another member of a pool by agent name, or every other member when `to` is left out. It arrives in their thread as from you, never from the user, queued after their current turn.",
+    "Message another member of a pool by agent name, or every other member when `to` is left out. It arrives in their thread as from you, never from the user, queued after their current turn. Members who joined by an auto-join rule get a message to all during their next turn instead.",
   parameters: Schema.Struct({
     pool: PoolRef,
     to: Schema.optional(Schema.String),
@@ -213,6 +213,8 @@ const SendTool = Tool.make("pool_send", {
   success: Schema.Struct({
     message: Schema.String,
     delivered: Schema.Array(Schema.String),
+    /** Auto-joined members who read it during their next turn. */
+    held: Schema.Array(Schema.String),
     failed: Schema.Array(Schema.Struct({ agent: Schema.String, reason: Schema.String })),
   }),
   failure: OrchestratorMcpFailure,

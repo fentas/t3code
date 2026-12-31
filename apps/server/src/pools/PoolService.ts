@@ -4,10 +4,13 @@
 import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isPoolsRestartAction,
+  NO_AUTO_JOIN,
   POOLS_OWNER,
   PoolsError,
   type Pool,
   type PoolAgent,
+  type PoolAutoJoin,
+  type PoolAutoJoinVia,
   type PoolApproval,
   type PoolKnowledgeEntry,
   type PoolKnowledgeKind,
@@ -36,6 +39,16 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { forkParked } from "../serverActivation.ts";
+import {
+  exclusionKey,
+  hasAutoJoin,
+  matchingRule,
+  planChildNames,
+  planMembership,
+  type AutoJoinInput,
+} from "./autoJoinRules.ts";
+import * as AutoJoin from "./PoolAutoJoin.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
 import * as PoolRestart from "./PoolRestart.ts";
 import { PoolThreads } from "./PoolThreads.ts";
@@ -59,6 +72,8 @@ export interface WhoAmI {
     readonly role: PoolMemberRole;
     readonly aim: string;
     readonly expiresAt: string | null;
+    /** The auto-join rule it joined by, or null. */
+    readonly via: PoolAutoJoinVia | null;
   }>;
   /** Requests waiting on this agent: invitations to it, and requests it may decide. */
   readonly waitingOnYou: ReadonlyArray<PoolRequestView>;
@@ -86,6 +101,8 @@ export interface PoolView {
   readonly projects: ReadonlyArray<string>;
   readonly memberCount: number;
   readonly leads: ReadonlyArray<string>;
+  /** Who joins by themselves, without a request. */
+  readonly autoJoin: PoolAutoJoin;
   readonly youAre: "lead" | "member" | "requested" | "invited" | "outside";
   /** Only for members: who is in the pool and how to reach them. */
   readonly members?: ReadonlyArray<{
@@ -96,6 +113,7 @@ export interface PoolView {
     readonly thread: string;
     readonly threadTitle: string | null;
     readonly expiresAt: string | null;
+    readonly via: PoolAutoJoinVia | null;
   }>;
   readonly recentMessages?: ReadonlyArray<{
     readonly from: string;
@@ -114,6 +132,8 @@ export interface SendPlan {
   readonly pool: string;
   readonly from: PoolAgent;
   readonly targets: ReadonlyArray<PoolAgent>;
+  /** Members who joined by a rule: a message to all reaches them in their next turn. */
+  readonly held: ReadonlyArray<PoolAgent>;
   /** The header that names the pool and sender; the receiving agent reads it first. */
   readonly header: string;
 }
@@ -193,6 +213,10 @@ export class PoolService extends Context.Service<
       delivered: ReadonlyArray<PoolAgent>,
       text: string,
     ) => Effect.Effect<void, PoolsError>;
+    /** Applies the pools' auto-join rules: names started threads, adds and removes members. */
+    readonly reconcileAutoJoin: () => Effect.Effect<void, PoolsError>;
+    /** Steers held pool messages into the running turns of their agents. */
+    readonly deliverHeldNotices: () => Effect.Effect<void, PoolsError>;
     readonly searchKnowledge: (
       caller: ThreadId,
       input: { readonly query: string; readonly pool?: string | undefined },
@@ -272,7 +296,28 @@ const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS pool_messages_by_time ON pool_messages (created_at)`,
+  // Removed from a pool, or left it: its auto-join rule does not add the agent back.
+  `CREATE TABLE IF NOT EXISTS pool_auto_exclusions (
+    pool_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (pool_id, agent_id)
+  )`,
+  // Pool messages for members who joined by a rule, until their next running turn.
+  `CREATE TABLE IF NOT EXISTS pool_held_notices (
+    notice_id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS pool_held_notices_by_agent ON pool_held_notices (agent_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS pool_requests_by_status ON pool_requests (status, created_at)`,
+];
+
+/** Columns added after the tables first shipped: [table, column, definition]. */
+const ADDED_COLUMNS: ReadonlyArray<readonly [string, string, string]> = [
+  ["pools", "auto_join_json", "TEXT NOT NULL DEFAULT '{}'"],
+  ["pool_members", "via", "TEXT"],
 ];
 
 interface AgentRow {
@@ -290,6 +335,7 @@ interface PoolRow {
   readonly approval: PoolApproval;
   readonly knowledgeWrite: PoolKnowledgeWrite;
   readonly projectIdsJson: string;
+  readonly autoJoinJson: string;
   readonly createdBy: string;
   readonly createdAt: string;
 }
@@ -298,10 +344,41 @@ interface MemberRow extends PoolMember {
 }
 
 const MAX_MESSAGES = 200;
+const MAX_HELD_PER_AGENT = 20;
+const HELD_NOTICE_CHARS = 12000;
+const HELD_NOTICE_DAYS = 7;
+const AUTO_JOIN_TICK = "30 seconds";
+const AUTO_JOIN_VIA: ReadonlyArray<PoolAutoJoinVia> = [
+  "project",
+  "repository",
+  "machine",
+  "startedBy",
+];
+
+const parseAutoJoin = (json: string): PoolAutoJoin => {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (typeof value !== "object" || value === null) return NO_AUTO_JOIN;
+    const rule = (key: keyof PoolAutoJoin) => (value as Record<string, unknown>)[key] === true;
+    return {
+      machine: rule("machine"),
+      projects: rule("projects"),
+      repositories: rule("repositories"),
+      startedByMembers: rule("startedByMembers"),
+    };
+  } catch {
+    return NO_AUTO_JOIN;
+  }
+};
+
+const parseVia = (value: string | null): PoolAutoJoinVia | null =>
+  AUTO_JOIN_VIA.find((via) => via === value) ?? null;
 const MAX_DECIDED_REQUESTS = 50;
 const MESSAGE_LOG_CHARS = 2000;
 
 const encodeProjectIds = (ids: ReadonlyArray<ProjectId>): string => JSON.stringify(ids);
+const encodeIds = (ids: ReadonlyArray<string>): string => JSON.stringify(ids);
+const encodeAutoJoin = (rules: PoolAutoJoin): string => JSON.stringify(rules);
 
 const parseProjectIds = (json: string): ReadonlyArray<ProjectId> => {
   try {
@@ -329,10 +406,20 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   const threads = yield* PoolThreads;
   const knowledge = yield* PoolKnowledge.PoolKnowledge;
   const restart = yield* PoolRestart.PoolRestart;
+  const autoJoin = yield* AutoJoin.PoolAutoJoin;
   const changes = yield* PubSub.sliding<void>(1);
   const changed = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
 
   for (const statement of SCHEMA) yield* sql.unsafe(statement).pipe(Effect.orDie);
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    const columns = yield* sql<{
+      readonly name: string;
+    }>`SELECT name FROM pragma_table_info(${table})`.pipe(Effect.orDie);
+    if (!columns.some((existing) => existing.name === column))
+      yield* sql
+        .unsafe(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+        .pipe(Effect.orDie);
+  }
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
   const newId = (prefix: string) => Effect.map(random.uuidV4(), (uuid) => `${prefix}_${uuid}`);
@@ -349,10 +436,16 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   const poolRows = () =>
     sql<PoolRow>`SELECT pool_id AS "poolId", name, aim, status, approval,
         knowledge_write AS "knowledgeWrite", project_ids_json AS "projectIdsJson",
+        auto_join_json AS "autoJoinJson",
         created_by AS "createdBy", created_at AS "createdAt" FROM pools ORDER BY name`;
   const memberRows = () =>
-    sql<MemberRow>`SELECT pool_id AS "poolId", agent_id AS "agentId", role, aim,
-        joined_at AS "joinedAt", expires_at AS "expiresAt" FROM pool_members ORDER BY joined_at`;
+    sql<Omit<MemberRow, "via"> & { readonly via: string | null }>`SELECT pool_id AS "poolId",
+        agent_id AS "agentId", role, aim, joined_at AS "joinedAt", expires_at AS "expiresAt", via
+        FROM pool_members ORDER BY joined_at`.pipe(
+      Effect.map((rows): ReadonlyArray<MemberRow> =>
+        rows.map((row) => ({ ...row, via: parseVia(row.via) })),
+      ),
+    );
   const requestRows = () =>
     sql<PoolRequest>`SELECT request_id AS "requestId", pool_id AS "poolId", agent_id AS "agentId",
         kind, requested_by AS "requestedBy", aim, needs, until, status, decided_by AS "decidedBy",
@@ -399,6 +492,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       approval: row.approval,
       knowledgeWrite: row.knowledgeWrite,
       projectIds: [...parseProjectIds(row.projectIdsJson)],
+      autoJoin: parseAutoJoin(row.autoJoinJson),
       createdBy: row.createdBy,
       createdAt: row.createdAt,
       members: members
@@ -477,6 +571,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       knowledge: entries.flat(),
       knowledgeRoot: knowledge.root,
       restart: yield* restart.current.pipe(Effect.orElseSucceed(() => null)),
+      machine: autoJoin.machine,
     } satisfies PoolsSnapshot;
   });
 
@@ -541,18 +636,24 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     return agentId;
   });
 
-  const addMembership = (
+  /** `via` null: invited, added or accepted, which also lifts an exclusion from auto-join. */
+  const addMembership = Effect.fn("PoolService.addMembership")(function* (
     pool: Pool,
     agentId: string,
     role: PoolMemberRole,
     aim: string,
     until: string | null,
     at: string,
-  ) =>
-    sql`INSERT INTO pool_members (pool_id, agent_id, role, aim, joined_at, expires_at)
-        VALUES (${pool.poolId}, ${agentId}, ${role}, ${aim}, ${at}, ${until})
-        ON CONFLICT (pool_id, agent_id) DO UPDATE SET role = excluded.role, aim = excluded.aim,
-          expires_at = excluded.expires_at`;
+    via: PoolAutoJoinVia | null = null,
+  ) {
+    yield* sql`INSERT INTO pool_members (pool_id, agent_id, role, aim, joined_at, expires_at, via)
+          VALUES (${pool.poolId}, ${agentId}, ${role}, ${aim}, ${at}, ${until}, ${via})
+          ON CONFLICT (pool_id, agent_id) DO UPDATE SET role = excluded.role, aim = excluded.aim,
+            expires_at = excluded.expires_at, via = excluded.via`;
+    if (via === null)
+      yield* sql`DELETE FROM pool_auto_exclusions
+            WHERE pool_id = ${pool.poolId} AND agent_id = ${agentId}`;
+  });
 
   const createRequest = Effect.fn("PoolService.createRequest")(function* (input: {
     readonly poolId: string;
@@ -702,6 +803,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     note?: string,
   ) {
     yield* sql`DELETE FROM pool_members WHERE pool_id = ${pool.poolId} AND agent_id = ${agentId}`;
+    yield* sql`INSERT INTO pool_auto_exclusions (pool_id, agent_id, created_at)
+        VALUES (${pool.poolId}, ${agentId}, ${current.at}) ON CONFLICT DO NOTHING`;
     const agent = current.agents.find((candidate) => candidate.agentId === agentId);
     const noteLine = note === undefined || note.trim() === "" ? "" : ` Note: ${note.trim()}`;
     if (by !== agentId)
@@ -711,11 +814,212 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       );
   });
 
+  // ── auto-join ────────────────────────────────────────────────────────────
+
+  const VIA_RULES: Record<PoolAutoJoinVia, string> = {
+    project: "agents in its projects",
+    repository: "agents in its repositories",
+    machine: `agents on ${autoJoin.machine}`,
+    startedBy: "threads its members start",
+  };
+  const VIA_AIMS: Record<Exclude<PoolAutoJoinVia, "startedBy">, string> = {
+    project: "Works in one of the pool's projects.",
+    repository: "Works in a checkout of one of the pool's repositories.",
+    machine: `Runs on ${autoJoin.machine}.`,
+  };
+
+  const exclusions = () =>
+    sql<{ readonly poolId: string; readonly agentId: string }>`SELECT pool_id AS "poolId",
+        agent_id AS "agentId" FROM pool_auto_exclusions`.pipe(
+      Effect.map(
+        (rows): ReadonlySet<string> =>
+          new Set(rows.map((row) => exclusionKey(row.poolId, row.agentId))),
+      ),
+    );
+
+  const loadFacts = (current: State, pools: ReadonlyArray<Pool>) =>
+    autoJoin.facts({
+      threadIds: current.agents.map((agent) => agent.threadId),
+      projectIds: [...new Set(pools.flatMap((pool) => pool.projectIds))],
+    });
+
+  const autoJoinInput = (
+    current: State,
+    facts: AutoJoin.AutoJoinFacts,
+    excluded: ReadonlySet<string>,
+  ): AutoJoinInput => ({
+    pools: current.pools,
+    agents: current.agents,
+    threads: new Map(facts.threads.map((thread) => [thread.threadId, thread])),
+    projectRepositories: facts.projectRepositories,
+    excluded,
+    nowIso: current.at,
+  });
+
+  const holdNotice = Effect.fn("PoolService.holdNotice")(function* (
+    agentId: string,
+    text: string,
+    at: string,
+  ) {
+    const noticeId = yield* newId("held");
+    yield* sql`INSERT INTO pool_held_notices (notice_id, agent_id, text, created_at)
+          VALUES (${noticeId}, ${agentId}, ${text}, ${at})`;
+    yield* sql`DELETE FROM pool_held_notices WHERE agent_id = ${agentId} AND notice_id NOT IN
+          (SELECT notice_id FROM pool_held_notices WHERE agent_id = ${agentId}
+            ORDER BY created_at DESC LIMIT ${MAX_HELD_PER_AGENT})`;
+  });
+
+  const joinedText = (pool: Pool, agentName: string, via: PoolAutoJoinVia) =>
+    `[T3 Pools] You joined the pool "${pool.name}" by its auto-join rule (${VIA_RULES[via]}). Aim: ${pool.aim} Your agent name is ${agentName}. Call pool_list { "pool": "${pool.name}" } to meet the members and kb_search to use the pool's knowledge. Messages to all members reach you during your next turn; leave with pool_leave if the pool does not fit your work.`;
+
+  const reconcileAutoJoin = Effect.fn("PoolService.reconcileAutoJoin")(function* () {
+    const first = yield* db(state, "read the pools");
+    const ruled = first.pools.some(
+      (pool) => hasAutoJoin(pool.autoJoin) || pool.members.some((member) => member.via !== null),
+    );
+    if (!ruled) return;
+    const facts = yield* loadFacts(first, first.pools);
+    const done = yield* db(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          let current = yield* state;
+          const excluded = yield* exclusions();
+          const names = planChildNames(autoJoinInput(current, facts, excluded), facts.threads);
+          for (const child of names)
+            yield* registerAgent(
+              current,
+              ThreadId.make(child.threadId),
+              child.name,
+              `Started by ${child.parent}.`,
+            );
+          if (names.length > 0) current = yield* state;
+          const plan = planMembership(autoJoinInput(current, facts, excluded));
+          for (const change of plan.join) {
+            const pool = current.pools.find((candidate) => candidate.poolId === change.poolId);
+            const agent = current.agents.find((candidate) => candidate.agentId === change.agentId);
+            if (pool === undefined || agent === undefined) continue;
+            const parentThread = facts.threads.find(
+              (thread) => thread.threadId === agent.threadId,
+            )?.parentThreadId;
+            const parent = current.agents.find((candidate) => candidate.threadId === parentThread);
+            yield* addMembership(
+              pool,
+              agent.agentId,
+              "member",
+              change.via === "startedBy"
+                ? `Started by ${parent?.name ?? "a member"}.`
+                : VIA_AIMS[change.via],
+              null,
+              current.at,
+              change.via,
+            );
+            yield* holdNotice(agent.agentId, joinedText(pool, agent.name, change.via), current.at);
+          }
+          for (const change of plan.leave)
+            yield* sql`DELETE FROM pool_members WHERE pool_id = ${change.poolId}
+                AND agent_id = ${change.agentId} AND via IS NOT NULL`;
+          return { named: names.length, joined: plan.join.length, left: plan.leave.length };
+        }),
+      ),
+      "apply the auto-join rules",
+    );
+    if (done.named + done.joined + done.left === 0) return;
+    yield* Effect.logInfo("T3 Pools auto-join", done);
+    yield* changed;
+  });
+
+  const previewAutoJoin = Effect.fn("PoolService.previewAutoJoin")(function* (
+    poolId: string,
+    rules: PoolAutoJoin,
+  ) {
+    const current = yield* db(state, "read the pools");
+    const pool = yield* requirePool(current, poolId);
+    const draft: Pool = { ...pool, autoJoin: rules };
+    const facts = yield* loadFacts(current, [draft]);
+    const excluded = yield* db(exclusions(), "read the pools");
+    const input = { ...autoJoinInput(current, facts, excluded), pools: [draft] };
+    const names = planChildNames(input, facts.threads);
+    const agents = [
+      ...current.agents,
+      ...names.map((child) => ({
+        agentId: `new:${child.threadId}`,
+        name: child.name,
+        threadId: child.threadId,
+      })),
+    ];
+    const plan = planMembership({ ...input, agents });
+    const nameOfAgent = (agentId: string) =>
+      agents.find((agent) => agent.agentId === agentId)?.name ?? agentId;
+    const keptOut = current.agents.filter(
+      (agent) =>
+        excluded.has(exclusionKey(pool.poolId, agent.agentId)) &&
+        !isMember(pool, agent.agentId, current.at) &&
+        matchingRule(input, draft, agent.threadId) !== null,
+    );
+    const lines = [
+      plan.join.length === 0
+        ? "Nobody joins."
+        : `Joins: ${plan.join.map((change) => `${nameOfAgent(change.agentId)} (${VIA_RULES[change.via]})`).join(", ")}.`,
+      plan.leave.length === 0
+        ? ""
+        : `Leaves: ${plan.leave.map((change) => nameOfAgent(change.agentId)).join(", ")}.`,
+      names.length === 0 ? "" : `New agent names: ${names.map((child) => child.name).join(", ")}.`,
+      keptOut.length === 0
+        ? ""
+        : `Stays out, removed or left before: ${keptOut.map((agent) => agent.name).join(", ")}. Add them on the Members tab to let them in.`,
+    ];
+    return lines.filter((line) => line !== "").join(" ");
+  });
+
+  const deliverHeldNotices = Effect.fn("PoolService.deliverHeldNotices")(function* () {
+    const at = yield* now;
+    const cutoff = DateTime.formatIso(
+      DateTime.makeUnsafe(Date.parse(at) - HELD_NOTICE_DAYS * 24 * 60 * 60 * 1000),
+    );
+    const held = yield* db(
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM pool_held_notices WHERE created_at < ${cutoff}`;
+        return yield* sql<{
+          readonly noticeId: string;
+          readonly threadId: string;
+          readonly text: string;
+        }>`SELECT notice.notice_id AS "noticeId", agent.thread_id AS "threadId", notice.text
+            FROM pool_held_notices AS notice
+            JOIN pool_agents AS agent ON agent.agent_id = notice.agent_id
+            ORDER BY notice.created_at`;
+      }),
+      "read the held pool messages",
+    );
+    if (held.length === 0) return;
+    const running = new Set<string>(yield* autoJoin.runningThreads);
+    const byThread = new Map<string, Array<(typeof held)[number]>>();
+    for (const notice of held) {
+      if (!running.has(notice.threadId)) continue;
+      byThread.set(notice.threadId, [...(byThread.get(notice.threadId) ?? []), notice]);
+    }
+    for (const [threadId, notices] of byThread) {
+      const joined =
+        notices.length === 1
+          ? (notices[0]?.text ?? "")
+          : `[T3 Pools] ${notices.length} pool messages arrived while you were not working:\n\n${notices.map((notice) => notice.text).join("\n\n---\n\n")}`;
+      const text =
+        joined.length > HELD_NOTICE_CHARS ? `${joined.slice(0, HELD_NOTICE_CHARS - 1)}…` : joined;
+      yield* threads.notify(ThreadId.make(threadId), text, "steer");
+      yield* db(
+        sql`DELETE FROM pool_held_notices WHERE notice_id IN
+            (SELECT value FROM json_each(${encodeIds(notices.map((notice) => notice.noticeId))}))`,
+        "clear the held pool messages",
+      );
+    }
+  });
+
   // ── owner actions (the Pools page) ──────────────────────────────────────
 
   const act = Effect.fn("PoolService.act")(function* (action: PoolsAction) {
     // A restart is not pool state; its service keeps it and tells the agents.
     if (isPoolsRestartAction(action)) return yield* restart.act(action);
+    if (action._tag === "previewAutoJoin")
+      return yield* previewAutoJoin(action.poolId, action.autoJoin);
     const result = yield* db(
       sql.withTransaction(
         Effect.gen(function* () {
@@ -737,6 +1041,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
                   approval = COALESCE(${action.approval ?? null}, approval),
                   knowledge_write = COALESCE(${action.knowledgeWrite ?? null}, knowledge_write),
                   project_ids_json = COALESCE(${action.projectIds === undefined ? null : encodeProjectIds(action.projectIds)}, project_ids_json),
+                  auto_join_json = COALESCE(${action.autoJoin === undefined ? null : encodeAutoJoin(action.autoJoin)}, auto_join_json),
                   status = COALESCE(${action.status ?? null}, status),
                   updated_at = ${current.at}
                   WHERE pool_id = ${pool.poolId}`;
@@ -837,6 +1142,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
             case "removeAgent": {
               const agent = yield* requireAgent(current, action.agentId);
               yield* sql`DELETE FROM pool_members WHERE agent_id = ${agent.agentId}`;
+              yield* sql`DELETE FROM pool_auto_exclusions WHERE agent_id = ${agent.agentId}`;
+              yield* sql`DELETE FROM pool_held_notices WHERE agent_id = ${agent.agentId}`;
               yield* sql`UPDATE pool_requests SET status = 'withdrawn', decided_by = ${POOLS_OWNER},
                   decided_at = ${current.at} WHERE agent_id = ${agent.agentId} AND status = 'pending'`;
               yield* sql`DELETE FROM pool_agents WHERE agent_id = ${agent.agentId}`;
@@ -853,6 +1160,16 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       "change the pools",
     );
     yield* changed;
+    // New rules apply now, not at the next tick; a failure there does not undo the change.
+    if (
+      action._tag === "updatePool" &&
+      (action.autoJoin !== undefined || action.projectIds !== undefined)
+    )
+      yield* reconcileAutoJoin().pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("T3 Pools could not apply auto-join", { message: error.message }),
+        ),
+      );
     return result;
   });
 
@@ -891,6 +1208,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
           role: member.role,
           aim: member.aim,
           expiresAt: member.expiresAt,
+          via: member.via,
         })),
     );
     const pending = current.requests.filter((request) => request.status === "pending");
@@ -943,6 +1261,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
           leads: active
             .filter((member) => member.role === "lead")
             .map((member) => nameOf(current, member.agentId)),
+          autoJoin: pool.autoJoin,
           youAre,
         };
         if (ref === undefined || (youAre !== "lead" && youAre !== "member")) return base;
@@ -961,6 +1280,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
               thread: agent?.threadId ?? "",
               threadTitle: agent?.threadTitle ?? null,
               expiresAt: member.expiresAt,
+              via: member.via,
             };
           }),
           recentMessages: current.messages
@@ -1228,24 +1548,32 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     );
     const memberAgents = members.flatMap((member) => {
       const agent = current.agents.find((candidate) => candidate.agentId === member.agentId);
-      return agent === undefined ? [] : [agent];
+      return agent === undefined ? [] : [{ agent, auto: member.via !== null }];
     });
     let targets: ReadonlyArray<PoolAgent>;
-    if (input.to === undefined) targets = memberAgents;
-    else {
-      const target = memberAgents.find((agent) => agent.name === input.to?.trim().toLowerCase());
+    let held: ReadonlyArray<PoolAgent> = [];
+    if (input.to === undefined) {
+      // Members who joined by a rule are not woken for a message to all.
+      targets = memberAgents.filter((entry) => !entry.auto).map((entry) => entry.agent);
+      held = memberAgents.filter((entry) => entry.auto).map((entry) => entry.agent);
+    } else {
+      const target = memberAgents.find(
+        (entry) => entry.agent.name === input.to?.trim().toLowerCase(),
+      );
       if (target === undefined)
         return yield* fail(
           `${input.to} is not another member of ${pool.name}. Call pool_list { "pool": "${pool.name}" }.`,
         );
-      targets = [target];
+      targets = [target.agent];
     }
-    if (targets.length === 0) return yield* fail(`${pool.name} has no other members yet.`);
+    if (targets.length + held.length === 0)
+      return yield* fail(`${pool.name} has no other members yet.`);
     const role = me.role.trim() === "" ? "" : ` (${me.role.trim()})`;
     return {
       pool: pool.name,
       from: me,
       targets,
+      held,
       header: `[pool ${pool.name} · from ${me.name}${role}${input.to === undefined ? " · to all members" : ""}] Reply with pool_send { "pool": "${pool.name}", "to": "${me.name}" }.`,
     };
   });
@@ -1255,14 +1583,16 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     delivered: ReadonlyArray<PoolAgent>,
     text: string,
   ) {
-    if (delivered.length === 0) return;
+    if (delivered.length + plan.held.length === 0) return;
     yield* db(
       Effect.gen(function* () {
         const current = yield* state;
         const pool = yield* requirePool(current, plan.pool);
+        for (const agent of plan.held)
+          yield* holdNotice(agent.agentId, `${plan.header}\n\n${text}`, current.at);
         const messageId = yield* newId("msg");
         const to =
-          delivered.length === 1 && plan.targets.length === 1
+          delivered.length === 1 && plan.targets.length === 1 && plan.held.length === 0
             ? (delivered[0]?.agentId ?? null)
             : null;
         yield* sql`INSERT INTO pool_messages (message_id, pool_id, from_agent_id, to_agent_id, text, created_at)
@@ -1359,6 +1689,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
     add,
     planSend,
     recordSend,
+    reconcileAutoJoin,
+    deliverHeldNotices,
     searchKnowledge,
     readKnowledgeAsAgent,
     writeKnowledge,
@@ -1377,3 +1709,18 @@ export const layer = Layer.effect(
     return yield* make(Context.get(context, SqlClient.SqlClient));
   }),
 ).pipe(Layer.provide(PoolKnowledge.layer));
+
+/** Applies the auto-join rules and hands held messages to running turns, every few seconds. */
+export const layerAutoJoinDaemon = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const pools = yield* PoolService;
+    yield* Effect.all([pools.reconcileAutoJoin(), pools.deliverHeldNotices()], {
+      discard: true,
+    }).pipe(
+      Effect.catchCause((cause) => Effect.logWarning("T3 Pools auto-join failed", { cause })),
+      Effect.andThen(Effect.sleep(AUTO_JOIN_TICK)),
+      Effect.forever,
+      forkParked,
+    );
+  }),
+);

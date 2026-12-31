@@ -139,6 +139,21 @@ export function usePoolsAct(environmentId: EnvironmentId | null): {
   return { act, canAct };
 }
 
+/** Asks the server without changing anything, such as an auto-join preview; no toast. */
+export function usePoolsPreview(
+  environmentId: EnvironmentId | null,
+): (action: PoolsAction) => Promise<string | null> {
+  const run = useAtomCommand(poolsEnvironment.act, {
+    label: "pools preview",
+    reportFailure: false,
+  });
+  return async (action) => {
+    if (environmentId === null) return null;
+    const result = await run({ environmentId, input: { action } });
+    return result._tag === "Success" ? result.value.message : null;
+  };
+}
+
 export async function confirmDestructive(message: string): Promise<boolean> {
   return (
     (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message)

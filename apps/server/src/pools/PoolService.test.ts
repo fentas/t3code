@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { NO_AUTO_JOIN } from "@t3tools/contracts/pools";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../processRunner.ts";
+import type { AutoJoinThread } from "./autoJoinRules.ts";
+import * as AutoJoin from "./PoolAutoJoin.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
 import * as PoolRestart from "./PoolRestart.ts";
 import * as PoolService from "./PoolService.ts";
@@ -25,15 +28,26 @@ const project = ProjectId.make("project:kubehz");
 
 /** A pool service over an in-memory database and a fresh knowledge folder; notices are recorded. */
 const setup = Effect.gen(function* () {
-  const notices = yield* Ref.make<ReadonlyArray<{ readonly to: ThreadId; readonly text: string }>>(
-    [],
-  );
+  const notices = yield* Ref.make<
+    ReadonlyArray<{ readonly to: ThreadId; readonly text: string; readonly mode: string }>
+  >([]);
+  const facts = yield* Ref.make<AutoJoin.AutoJoinFacts>({
+    threads: [],
+    projectRepositories: new Map(),
+  });
+  const running = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+  const autoJoin = AutoJoin.PoolAutoJoin.of({
+    machine: "testbox",
+    facts: () => Ref.get(facts),
+    runningThreads: Ref.get(running),
+  });
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pools-test-" });
   const database = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
   const threads = PoolThreads.of({
     describe: (threadId) => Effect.succeed({ title: `title of ${threadId}`, projectId: project }),
-    notify: (to, text) => Ref.update(notices, (all) => [...all, { to, text }]),
+    notify: (to, text, mode = "queue") =>
+      Ref.update(notices, (all) => [...all, { to, text, mode }]),
   });
   const knowledge = yield* PoolKnowledge.make(root);
   const sql = Context.get(database, SqlClient.SqlClient);
@@ -42,10 +56,11 @@ const setup = Effect.gen(function* () {
     Effect.provideService(PoolThreads, threads),
     Effect.provideService(PoolKnowledge.PoolKnowledge, knowledge),
     Effect.provideService(PoolRestart.PoolRestart, restart),
+    Effect.provideService(AutoJoin.PoolAutoJoin, autoJoin),
   );
   const noticesTo = (threadId: ThreadId) =>
     Ref.get(notices).pipe(Effect.map((all) => all.filter((notice) => notice.to === threadId)));
-  return { service, noticesTo, root, restart };
+  return { service, noticesTo, root, restart, facts, running };
 });
 
 const layer = Layer.mergeAll(
@@ -318,6 +333,111 @@ it.layer(layer)("PoolService", (it) => {
         snapshot.knowledge.map((summary) => summary.slug),
         ["one-heavy-job-per-host"],
       );
+    }),
+  );
+
+  it.effect("auto-join adds agents by rule, names started threads and holds messages to all", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-31T12:00:00Z"));
+      const { service, facts, running, noticesTo } = yield* setup;
+      const child = ThreadId.make("thread:child");
+      const thread = (
+        threadId: ThreadId,
+        projectId: string,
+        extra: Partial<AutoJoinThread> = {},
+      ): AutoJoinThread => ({
+        threadId,
+        projectId,
+        title: "work",
+        open: true,
+        parentThreadId: null,
+        startedByAgent: false,
+        repository: null,
+        ...extra,
+      });
+      const started = { title: "Eval oracles", parentThreadId: steward, startedByAgent: true };
+      yield* Ref.set(facts, {
+        threads: [
+          thread(steward, project),
+          thread(author, "project:other"),
+          thread(child, "project:other", started),
+        ],
+        projectRepositories: new Map(),
+      });
+      yield* service.act({
+        _tag: "createPool",
+        name: "kubehz",
+        aim: "Ship kubehz",
+        projectIds: [project],
+      });
+      const pool = yield* poolId(service, "kubehz");
+      yield* service.whoami(steward, { name: "steward" });
+      yield* service.whoami(author, { name: "ed" });
+      const rules = { ...NO_AUTO_JOIN, projects: true, startedByMembers: true };
+
+      // The preview changes nothing; saving the rules applies them at once.
+      const preview = yield* service.act({
+        _tag: "previewAutoJoin",
+        poolId: pool,
+        autoJoin: rules,
+      });
+      assert.include(preview, "steward (agents in its projects)");
+      assert.strictEqual((yield* service.snapshot()).pools[0]?.members.length, 0);
+      yield* service.act({ _tag: "updatePool", poolId: pool, autoJoin: rules });
+      yield* service.reconcileAutoJoin();
+      const members = (yield* service.snapshot()).pools[0]?.members ?? [];
+      const viaOf = (name: string) =>
+        Effect.map(agentId(service, name), (id) => members.find((m) => m.agentId === id)?.via);
+      assert.strictEqual(yield* viaOf("steward"), "project");
+      assert.strictEqual(yield* viaOf("steward-eval-oracles"), "startedBy");
+      assert.isUndefined(yield* viaOf("ed"));
+
+      // A message to all waits for the auto member's next running turn, then joins it.
+      const plan = yield* service
+        .planSend(steward, { pool: "kubehz" })
+        .pipe(Effect.catch(() => Effect.die("steward should be a member")));
+      assert.deepStrictEqual(
+        plan.held.map((agent) => agent.name),
+        ["steward-eval-oracles"],
+      );
+      assert.strictEqual(plan.targets.length, 0);
+      yield* service.recordSend(plan, [], "hello all");
+      yield* service.deliverHeldNotices();
+      assert.strictEqual((yield* noticesTo(child)).length, 0);
+      yield* Ref.set(running, [child]);
+      yield* service.deliverHeldNotices();
+      const toChild = yield* noticesTo(child);
+      assert.strictEqual(toChild.length, 1);
+      assert.strictEqual(toChild[0]?.mode, "steer");
+      assert.include(toChild[0]?.text ?? "", "You joined the pool");
+      assert.include(toChild[0]?.text ?? "", "hello all");
+
+      // Archived, it leaves; reopened, it joins again; removed by the owner, it stays out.
+      const childId = yield* agentId(service, "steward-eval-oracles");
+      const isIn = Effect.map(service.snapshot(), (snapshot) =>
+        (snapshot.pools[0]?.members ?? []).some((member) => member.agentId === childId),
+      );
+      yield* Ref.update(facts, (current) => ({
+        ...current,
+        threads: current.threads.map((t) => (t.threadId === child ? { ...t, open: false } : t)),
+      }));
+      yield* service.reconcileAutoJoin();
+      assert.isFalse(yield* isIn);
+      yield* Ref.update(facts, (current) => ({
+        ...current,
+        threads: current.threads.map((t) => (t.threadId === child ? { ...t, open: true } : t)),
+      }));
+      yield* service.reconcileAutoJoin();
+      assert.isTrue(yield* isIn);
+      yield* service.act({ _tag: "removeMember", poolId: pool, agentId: childId });
+      yield* service.reconcileAutoJoin();
+      assert.isFalse(yield* isIn);
+      const keptOut = yield* service.act({
+        _tag: "previewAutoJoin",
+        poolId: pool,
+        autoJoin: rules,
+      });
+      assert.include(keptOut, "Stays out, removed or left before: steward-eval-oracles");
     }),
   );
 });

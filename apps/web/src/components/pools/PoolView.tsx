@@ -47,6 +47,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "..
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { AUTO_JOIN_VIA_LABELS, PoolAutoJoinGroup, PoolProjectsRow } from "./PoolAutoJoinSettings";
 import { PoolKnowledgeTab } from "./PoolKnowledgeTab";
 import {
   AgentAvatar,
@@ -286,7 +287,13 @@ export function PoolView({
             onSelect={onEntry}
           />
         ) : (
-          <PoolSettings snapshot={snapshot} pool={pool} canAct={canAct} act={act} />
+          <PoolSettings
+            environmentId={environmentId}
+            snapshot={snapshot}
+            pool={pool}
+            canAct={canAct}
+            act={act}
+          />
         )}
       </div>
     </div>
@@ -690,6 +697,11 @@ function MemberRow({
               {m(MEMBER_ROLE_LABELS.lead)}
             </Badge>
           ) : null}
+          {member.via !== null ? (
+            <Badge variant="outline" size="sm">
+              {m(AUTO_JOIN_VIA_LABELS[member.via])}
+            </Badge>
+          ) : null}
           {agent?.role ? (
             <span className="truncate text-xs text-muted-foreground" dir="auto">
               {agent.role}
@@ -775,11 +787,13 @@ function MemberRow({
 // ── Settings ───────────────────────────────────────────────────────────────
 
 function PoolSettings({
+  environmentId,
   snapshot,
   pool,
   canAct,
   act,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly snapshot: PoolsSnapshot;
   readonly pool: Pool;
   readonly canAct: boolean;
@@ -849,6 +863,7 @@ function PoolSettings({
             />
           )}
         </SettingRow>
+        <PoolProjectsRow environmentId={environmentId} pool={pool} disabled={disabled} act={act} />
         <SettingRow
           title={gt`Who accepts members`}
           description={
@@ -913,6 +928,15 @@ function PoolSettings({
           </code>
         </SettingRow>
       </SettingsGroup>
+      {pool.status === "active" ? (
+        <PoolAutoJoinGroup
+          environmentId={environmentId}
+          pool={pool}
+          machine={snapshot.machine}
+          disabled={disabled}
+          act={act}
+        />
+      ) : null}
       {pool.status === "proposed" ? null : (
         <SettingsGroup>
           <SettingRow
