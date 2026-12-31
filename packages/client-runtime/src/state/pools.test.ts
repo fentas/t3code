@@ -2,6 +2,7 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   NO_AUTO_JOIN,
+  POOLS_SSH_OFF,
   type Pool,
   type PoolRequest,
   type PoolsSnapshot,
@@ -94,6 +95,7 @@ const snapshot: PoolsSnapshot = {
   knowledgeRoot: "/home/test/pools",
   restart: null,
   machine: "testbox",
+  ssh: POOLS_SSH_OFF,
 };
 
 describe("pools", () => {

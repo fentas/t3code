@@ -74,6 +74,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as PoolAutoJoin from "../pools/PoolAutoJoin.ts";
 import * as PoolRestart from "../pools/PoolRestart.ts";
 import * as PoolService from "../pools/PoolService.ts";
+import * as PoolSshGate from "../pools/PoolSshGate.ts";
 import * as PoolThreads from "../pools/PoolThreads.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -343,13 +344,14 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
-// Fork: agent pools; notices reach threads through thread management. The restart check and the
-// auto-join rules run here too.
+// Fork: agent pools; notices reach threads through thread management. The restart check, the
+// auto-join rules and the SSH gate run here too.
 const layerPoolsProvided = Layer.merge(
   PoolService.layerAutoJoinDaemon.pipe(Layer.provideMerge(PoolService.layer)),
   PoolRestart.layerDaemon,
 ).pipe(
   Layer.provideMerge(PoolRestart.layer),
+  Layer.provide(PoolSshGate.layer),
   Layer.provide(PoolAutoJoin.layer),
   Layer.provide(PoolThreads.layer.pipe(Layer.provide(layerThreadManagementProvided))),
   Layer.provide(ProcessRunner.layer),

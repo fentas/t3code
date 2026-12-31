@@ -63,6 +63,31 @@ Settings → T3 Pools holds the fork's own settings. Both settings below are sav
   column, never less than Comfortable. The chat column writes its width to `--chat-column-width`,
   so nested lanes get one width.
 
+## SSH gate
+
+Agents reach the owner's ssh-agent only through T3 Pools. The app that `t3-pools` starts listens on
+`$XDG_RUNTIME_DIR/t3-pools/ssh-gate.sock` (mode 0600) and sets `SSH_AUTH_SOCK` to it for everything
+it starts. The owner's agent is `T3_POOLS_SSH_UPSTREAM`, else the `SSH_AUTH_SOCK` the app inherited,
+else `$XDG_RUNTIME_DIR/ssh-agent.socket` (systemd's `ssh-agent.socket`).
+
+- **Who asks.** The gate finds the process on the other end (`ss -xp`) and its systemd scope: an
+  agent scope names the thread (grants follow the agent's name, so a new thread keeps them), a
+  `herdr-pane-<folder>-<pid>` scope names a herdr pane, and Codex's shared process counts as one
+  caller. T3 Pools itself and terminals opened in it pass without asking.
+- **Asking.** Listing keys passes. A signature from a key without a grant waits up to 2 minutes:
+  a card shows on every page and `notify-send` tells the desktop. The owner picks Once, 4 hours,
+  Until revoked or Deny. A denied or unanswered agent hears it in its thread.
+- **Indicators.** A key badge in the thread header (`SSH · 3 h 12 min`), a key icon in the sidebar
+  footer while any access is granted, and Settings → T3 Pools → SSH access with every grant and a
+  Revoke button.
+- **Not through the gate.** Adding, removing or locking keys, unless T3 Pools or its terminals ask,
+  and agent extensions other than `session-bind` and `query`.
+- **Limits.** Everything runs as one user, so an agent that looks for the owner's own socket can
+  still reach it; the gate keeps keys from being used by default, it is not a sandbox. Dev copies
+  run no gate unless `T3_POOLS_SSH_GATE` names a socket (`off` turns it off everywhere).
+- **Shells.** For herdr panes, the pane wrapper sets `SSH_AUTH_SOCK` to the gate. `~/.bashrc` keeps
+  a socket that ends in `/ssh-gate.sock` and otherwise uses `ssh-agent.socket`.
+
 ## Branches
 
 - `main` mirrors `pingdotgg/t3code` `main` exactly.

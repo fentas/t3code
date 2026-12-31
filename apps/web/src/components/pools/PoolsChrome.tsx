@@ -20,7 +20,7 @@ import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { AgentAvatar } from "./poolsShared";
 
-function usePrimaryPoolsSnapshot(environmentId: EnvironmentId | null) {
+export function usePrimaryPoolsSnapshot(environmentId: EnvironmentId | null) {
   const connected = useEnvironmentConnectedWithConfig(environmentId);
   return useEnvironmentQueryData(
     connected && environmentId !== null

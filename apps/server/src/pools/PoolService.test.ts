@@ -3,12 +3,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { NO_AUTO_JOIN } from "@t3tools/contracts/pools";
+import { NO_AUTO_JOIN, POOLS_SSH_OFF, PoolsError } from "@t3tools/contracts/pools";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -18,6 +19,7 @@ import type { AutoJoinThread } from "./autoJoinRules.ts";
 import * as AutoJoin from "./PoolAutoJoin.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
 import * as PoolRestart from "./PoolRestart.ts";
+import * as PoolSshGate from "./PoolSshGate.ts";
 import * as PoolService from "./PoolService.ts";
 import { PoolThreads } from "./PoolThreads.ts";
 
@@ -52,8 +54,14 @@ const setup = Effect.gen(function* () {
   const knowledge = yield* PoolKnowledge.make(root);
   const sql = Context.get(database, SqlClient.SqlClient);
   const restart = yield* PoolRestart.make(sql).pipe(Effect.provideService(PoolThreads, threads));
+  const sshGate = PoolSshGate.PoolSshGate.of({
+    current: Effect.succeed(POOLS_SSH_OFF),
+    changes: yield* PubSub.sliding<void>(1),
+    act: () => Effect.fail(new PoolsError({ message: "The SSH gate is off." })),
+  });
   const service = yield* PoolService.make(sql).pipe(
     Effect.provideService(PoolThreads, threads),
+    Effect.provideService(PoolSshGate.PoolSshGate, sshGate),
     Effect.provideService(PoolKnowledge.PoolKnowledge, knowledge),
     Effect.provideService(PoolRestart.PoolRestart, restart),
     Effect.provideService(AutoJoin.PoolAutoJoin, autoJoin),

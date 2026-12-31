@@ -2,6 +2,9 @@
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { usePrimaryPoolsSnapshot } from "../pools/PoolsChrome";
+import { SshAccessDetails } from "../pools/PoolsSsh";
 import { Switch } from "../ui/switch";
 import {
   SettingResetButton,
@@ -18,6 +21,7 @@ export function T3PoolsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const detailsOpen = useScopedSettings((settings) => settings.backgroundWorkDetailsOpen);
   const updateSettings = useUpdateScopedSettings();
+  const snapshot = usePrimaryPoolsSnapshot(usePrimaryEnvironmentId());
 
   return (
     <SettingsPageContainer>
@@ -47,6 +51,14 @@ export function T3PoolsSettingsPanel() {
             />
           }
         />
+      </SettingsSection>
+      <SettingsSection {...subsection("t3-pools-ssh")}>
+        <SettingsRow
+          {...searchableSetting("ssh-access")}
+          description={gt`Agents in T3 Pools and herdr panes reach your ssh-agent through T3 Pools. When one wants a signature from a key, it waits up to 2 minutes for your answer. Your own terminals use the agent directly.`}
+        >
+          <SshAccessDetails snapshot={snapshot} />
+        </SettingsRow>
       </SettingsSection>
     </SettingsPageContainer>
   );

@@ -1850,6 +1850,12 @@ const SETTINGS_ROWS = [
     to: "/settings/t3-pools",
     searchTerms: [msg("open closed expanded collapsed running command subagent composer fork")],
   },
+  {
+    id: "ssh-access",
+    title: msg("SSH key access"),
+    to: "/settings/t3-pools",
+    searchTerms: [msg("ssh agent key git push grant revoke gate fork")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_ROWS)[number]["id"];
@@ -2066,6 +2072,7 @@ const SETTINGS_SUBSECTIONS = {
   },
   // Fork
   "t3-pools-chat": { title: msg("Chat"), rows: ["background-work-details"] },
+  "t3-pools-ssh": { title: msg("SSH access"), rows: ["ssh-access"] },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
 export function useSettingsSubsection() {

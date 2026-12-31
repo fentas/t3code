@@ -9,6 +9,7 @@ import {
   type PoolMessage,
   type PoolRequest,
   type PoolsSnapshot,
+  type PoolsSshGrant,
 } from "@t3tools/contracts/pools";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -134,6 +135,14 @@ export function poolsTimeline(
 /** When anything last happened in a pool. */
 export function poolsLastActivity(snapshot: PoolsSnapshot, pool: Pool): string {
   return poolsTimeline(snapshot, pool)[0]?.at ?? pool.createdAt;
+}
+
+/** Fork: the SSH grants that cover this thread, its agent's included. */
+export function poolsSshGrantsForThread(
+  snapshot: PoolsSnapshot,
+  threadId: ThreadId,
+): ReadonlyArray<PoolsSshGrant> {
+  return snapshot.ssh.grants.filter((grant) => grant.threadId === threadId);
 }
 
 export function poolsAgentForThread(

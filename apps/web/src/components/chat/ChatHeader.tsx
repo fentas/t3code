@@ -55,6 +55,7 @@ import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 // Fork: agent pools.
 import { ThreadAgentBadge } from "../pools/PoolsChrome";
+import { ThreadSshBadge } from "../pools/PoolsSsh";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -487,7 +488,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
           {/* Fork: agent pools. */}
           {renamingTitle === null && isServerThread ? (
-            <ThreadAgentBadge environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
+            <>
+              <ThreadAgentBadge
+                environmentId={activeThreadEnvironmentId}
+                threadId={activeThreadId}
+              />
+              <ThreadSshBadge environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
+            </>
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

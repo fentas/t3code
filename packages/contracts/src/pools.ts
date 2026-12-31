@@ -183,6 +183,84 @@ export const PoolsRestart = Schema.Struct({
 });
 export type PoolsRestart = typeof PoolsRestart.Type;
 
+/** Fork: how long the owner lets a caller use an SSH key. `once` answers one request and keeps nothing. */
+export const PoolsSshDuration = Schema.Literals(["once", "4h", "untilRevoked"]);
+export type PoolsSshDuration = typeof PoolsSshDuration.Type;
+
+/** A key in the owner's ssh-agent. */
+export const PoolsSshKey = Schema.Struct({
+  fingerprint: Schema.String,
+  comment: Schema.String,
+  type: Schema.String,
+});
+export type PoolsSshKey = typeof PoolsSshKey.Type;
+
+/**
+ * Who asks to use a key: a T3 agent (`agent:<agentId>`), a thread without an agent name
+ * (`thread:<threadId>`), a process several threads share (`shared:<name>`), a herdr pane
+ * (`herdr:<folder>`) or another process (`process:<name>`).
+ */
+const PoolsSshCaller = {
+  subject: Schema.String,
+  label: Schema.String,
+  /** The caller's thread, when it is one T3 thread. */
+  threadId: Schema.NullOr(ThreadId),
+};
+
+export const PoolsSshGrant = Schema.Struct({
+  ...PoolsSshCaller,
+  fingerprint: Schema.String,
+  keyComment: Schema.String,
+  grantedAt: Schema.String,
+  /** Null: until the owner revokes it. */
+  expiresAt: Schema.NullOr(Schema.String),
+  lastUsedAt: Schema.NullOr(Schema.String),
+});
+export type PoolsSshGrant = typeof PoolsSshGrant.Type;
+
+/** A signature that waits for the owner's answer until `deadline`. */
+export const PoolsSshRequest = Schema.Struct({
+  ...PoolsSshCaller,
+  requestId: Schema.String,
+  fingerprint: Schema.String,
+  keyComment: Schema.String,
+  /** The server the caller connects to, from known_hosts; null when unknown. */
+  host: Schema.NullOr(Schema.String),
+  /** The request came through agent forwarding on another machine. */
+  forwarded: Schema.Boolean,
+  askedAt: Schema.String,
+  deadline: Schema.String,
+});
+export type PoolsSshRequest = typeof PoolsSshRequest.Type;
+
+/**
+ * The SSH gate: agents reach the owner's ssh-agent only through it. `on`: this app runs it.
+ * `elsewhere`: another T3 Pools runs it. `off`: not started (see `reason`).
+ */
+export const PoolsSsh = Schema.Struct({
+  status: Schema.Literals(["on", "elsewhere", "off"]),
+  reason: Schema.NullOr(Schema.String),
+  socket: Schema.String,
+  upstream: Schema.String,
+  /** The owner's ssh-agent answers. */
+  agentReachable: Schema.Boolean,
+  keys: Schema.Array(PoolsSshKey),
+  grants: Schema.Array(PoolsSshGrant),
+  requests: Schema.Array(PoolsSshRequest),
+});
+export type PoolsSsh = typeof PoolsSsh.Type;
+
+export const POOLS_SSH_OFF: PoolsSsh = {
+  status: "off",
+  reason: null,
+  socket: "",
+  upstream: "",
+  agentReachable: false,
+  keys: [],
+  grants: [],
+  requests: [],
+};
+
 export const PoolsSnapshot = Schema.Struct({
   agents: Schema.Array(PoolAgent),
   pools: Schema.Array(Pool),
@@ -197,6 +275,8 @@ export const PoolsSnapshot = Schema.Struct({
   restart: Schema.NullOr(PoolsRestart),
   /** This machine's name, as the machine auto-join rule shows it. */
   machine: Schema.String,
+  /** Who may use the owner's SSH keys, and who asks. */
+  ssh: PoolsSsh,
 });
 export type PoolsSnapshot = typeof PoolsSnapshot.Type;
 
@@ -260,6 +340,13 @@ export const PoolsAction = Schema.Union([
   Schema.TaggedStruct("restartNow", {}),
   Schema.TaggedStruct("postponeRestart", {}),
   Schema.TaggedStruct("skipRestart", {}),
+  /** Answers a waiting SSH key request; `duration` is required to allow. */
+  Schema.TaggedStruct("answerSshRequest", {
+    requestId: Schema.String,
+    allow: Schema.Boolean,
+    duration: Schema.optional(PoolsSshDuration),
+  }),
+  Schema.TaggedStruct("revokeSshGrant", { subject: Schema.String, fingerprint: Schema.String }),
 ]);
 export type PoolsAction = typeof PoolsAction.Type;
 
@@ -271,6 +358,13 @@ export const isPoolsRestartAction = (action: PoolsAction): action is PoolsRestar
   action._tag === "restartNow" ||
   action._tag === "postponeRestart" ||
   action._tag === "skipRestart";
+
+export type PoolsSshAction = Extract<
+  PoolsAction,
+  { readonly _tag: "answerSshRequest" | "revokeSshGrant" }
+>;
+export const isPoolsSshAction = (action: PoolsAction): action is PoolsSshAction =>
+  action._tag === "answerSshRequest" || action._tag === "revokeSshGrant";
 
 export const PoolsActionInput = Schema.Struct({ action: PoolsAction });
 export type PoolsActionInput = typeof PoolsActionInput.Type;

@@ -4,6 +4,7 @@
 import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isPoolsRestartAction,
+  isPoolsSshAction,
   NO_AUTO_JOIN,
   POOLS_OWNER,
   PoolsError,
@@ -51,6 +52,7 @@ import {
 import * as AutoJoin from "./PoolAutoJoin.ts";
 import * as PoolKnowledge from "./PoolKnowledge.ts";
 import * as PoolRestart from "./PoolRestart.ts";
+import * as PoolSshGate from "./PoolSshGate.ts";
 import { PoolThreads } from "./PoolThreads.ts";
 import {
   actorKey,
@@ -406,6 +408,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   const threads = yield* PoolThreads;
   const knowledge = yield* PoolKnowledge.PoolKnowledge;
   const restart = yield* PoolRestart.PoolRestart;
+  const sshGate = yield* PoolSshGate.PoolSshGate;
   const autoJoin = yield* AutoJoin.PoolAutoJoin;
   const changes = yield* PubSub.sliding<void>(1);
   const changed = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
@@ -572,6 +575,7 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       knowledgeRoot: knowledge.root,
       restart: yield* restart.current.pipe(Effect.orElseSucceed(() => null)),
       machine: autoJoin.machine,
+      ssh: yield* sshGate.current,
     } satisfies PoolsSnapshot;
   });
 
@@ -580,11 +584,16 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changes);
         const restartChanges = yield* PubSub.subscribe(restart.changes);
+        const sshChanges = yield* PubSub.subscribe(sshGate.changes);
         return Stream.concat(
           Stream.fromEffect(snapshot()),
-          Stream.merge(
-            Stream.fromSubscription(subscription),
-            Stream.fromSubscription(restartChanges),
+          Stream.mergeAll(
+            [
+              Stream.fromSubscription(subscription),
+              Stream.fromSubscription(restartChanges),
+              Stream.fromSubscription(sshChanges),
+            ],
+            { concurrency: "unbounded" },
           ).pipe(Stream.mapEffect(() => snapshot())),
         );
       }),
@@ -1018,6 +1027,8 @@ export const make = Effect.fn("PoolService.make")(function* (sql: SqlClient.SqlC
   const act = Effect.fn("PoolService.act")(function* (action: PoolsAction) {
     // A restart is not pool state; its service keeps it and tells the agents.
     if (isPoolsRestartAction(action)) return yield* restart.act(action);
+    // Who may use the owner's SSH keys is the gate's, too.
+    if (isPoolsSshAction(action)) return yield* sshGate.act(action);
     if (action._tag === "previewAutoJoin")
       return yield* previewAutoJoin(action.poolId, action.autoJoin);
     const result = yield* db(

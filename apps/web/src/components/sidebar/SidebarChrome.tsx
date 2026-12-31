@@ -48,6 +48,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 // Fork: agent pools.
 import { PoolsSidebarIcon, usePoolsWaitingCount } from "../pools/PoolsChrome";
+import { SshSidebarIcon, useSshSidebarState } from "../pools/PoolsSsh";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -285,6 +286,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     closeMobileSidebar();
     void navigate({ to: "/pools" });
   };
+  const ssh = useSshSidebarState();
+  const handleSshClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/settings/t3-pools" });
+  };
 
   const handleUsageClick = () => {
     if (isMobile) {
@@ -356,6 +362,17 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             }
             onClick={handlePoolsClick}
           />
+          {ssh.grants > 0 || ssh.requests > 0 ? (
+            <SidebarUtilityItem
+              icon={<SshSidebarIcon asking={ssh.requests > 0} />}
+              label={
+                ssh.requests > 0
+                  ? gt`SSH key request waiting for you`
+                  : gt`SSH access: ${{ count: ssh.grants }} granted`
+              }
+              onClick={handleSshClick}
+            />
+          ) : null}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
