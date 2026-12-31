@@ -44,6 +44,16 @@ seeded threads: use `Replay (dev)` threads and `T3_POOLS_KNOWLEDGE_DIR` pointing
 
 State: `~/.t3-pools/userdata/pools.sqlite` (outside T3's migrated database) and `~/pools/`.
 
+## Settings that only the fork has
+
+Settings → T3 Pools holds the fork's own settings. Both settings below are saved per device.
+
+- **Background work details** (on by default): the line above the composer shows the details of
+  running commands and subagents. Hide closes them until that background work ends.
+- **Appearance → Chat width → Two thirds**: messages and the composer take two thirds of the chat
+  column, never less than Comfortable. The chat column writes its width to `--chat-column-width`,
+  so nested lanes get one width.
+
 ## Branches
 
 - `main` mirrors `pingdotgg/t3code` `main` exactly.

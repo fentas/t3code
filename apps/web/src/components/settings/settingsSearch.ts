@@ -45,7 +45,9 @@ export type SettingsPath =
   | "/settings/maintenance"
   | "/settings/labs"
   | "/settings/about"
-  | "/settings/archived";
+  | "/settings/archived"
+  // Fork
+  | "/settings/t3-pools";
 
 export type SettingsSearchScope =
   | "environment"
@@ -132,6 +134,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/labs": msg("Labs"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
+  // Fork
+  "/settings/t3-pools": msg("T3 Pools"),
   "/settings/archived": msg({
     context: "noun, settings page of archived threads",
   })`Archive`,
@@ -187,7 +191,14 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    // Fork: T3 Pools
+    paths: [
+      "/settings/t3-pools",
+      "/settings/maintenance",
+      "/settings/labs",
+      "/settings/about",
+      "/settings/archived",
+    ],
   },
 ];
 
@@ -415,7 +426,7 @@ const SETTINGS_ROWS = [
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",
-    searchTerms: [msg("wide full width column layout messages composer monitor")],
+    searchTerms: [msg("wide full two thirds width column layout messages composer monitor")],
   },
   {
     id: "html-preview-width",
@@ -1832,6 +1843,13 @@ const SETTINGS_ROWS = [
     to: "/settings/archived",
     searchTerms: [msg("restore reopen deleted history projects")],
   },
+  // Fork
+  {
+    id: "background-work-details",
+    title: msg("Background work details"),
+    to: "/settings/t3-pools",
+    searchTerms: [msg("open closed expanded collapsed running command subagent composer fork")],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_ROWS)[number]["id"];
@@ -2046,6 +2064,8 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("App"),
     rows: ["app-version", "update-track", "cli-command", "mobile-app", "welcome-page"],
   },
+  // Fork
+  "t3-pools-chat": { title: msg("Chat"), rows: ["background-work-details"] },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
 export function useSettingsSubsection() {
@@ -2094,6 +2114,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/labs": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
+  // Fork
+  "/settings/t3-pools": null,
 };
 
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([

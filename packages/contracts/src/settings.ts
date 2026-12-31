@@ -368,7 +368,8 @@ export const LoadBalancingWeights = Schema.Record(
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 export type DiffColorScheme = typeof DiffColorScheme.Type;
 
-export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
+// Fork: "two-thirds" takes two thirds of the chat column, never less than "comfortable".
+export const ChatWidth = Schema.Literals(["comfortable", "wide", "full", "two-thirds"]);
 export type ChatWidth = typeof ChatWidth.Type;
 
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
@@ -708,6 +709,8 @@ export const ClientSettingsSchema = Schema.Struct({
   telemetryTier: SavedTelemetryTier,
   /** When the user made the choice, so a newer choice on a host is not lowered by an older one. */
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
+  // Fork: background work above the composer shows its details unless the user closes them.
+  backgroundWorkDetailsOpen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 

@@ -2682,6 +2682,16 @@ code {
   --chat-content-max-width: 100%;
 }
 
+/* Fork: two thirds of the chat column, never narrower than Comfortable. ChatView writes
+   --chat-column-width on the column, so nested lanes get one pixel width, not 2/3 of 2/3. */
+:root[data-chat-width="two-thirds"] [data-chat-column] {
+  --chat-content-max-width: max(46rem, calc(var(--chat-column-width, 69rem) * 2 / 3));
+}
+
+:root[data-chat-width="two-thirds"][data-html-preview-width="chat"] [data-chat-column] {
+  --html-preview-max-width: var(--chat-content-max-width);
+}
+
 /* HTML preview width setting. ChatCanvas measures this and never lays a
    preview out narrower than the chat column. */
 :root[data-html-preview-width="wide"] {

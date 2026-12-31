@@ -80,6 +80,8 @@ const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
   full: msg({ context: "chat width" })`Full`,
+  // Fork
+  "two-thirds": msg({ context: "chat width" })`Two thirds`,
 };
 
 const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string | Msg> = {
@@ -309,7 +311,12 @@ export function AppearanceSettingsPanel() {
               <Select
                 value={settings.chatWidth}
                 onValueChange={(value) => {
-                  if (value === "comfortable" || value === "wide" || value === "full")
+                  if (
+                    value === "comfortable" ||
+                    value === "wide" ||
+                    value === "full" ||
+                    value === "two-thirds"
+                  )
                     updateSettings({ chatWidth: value });
                 }}
               >
@@ -319,6 +326,7 @@ export function AppearanceSettingsPanel() {
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem value="comfortable">{gt`Comfortable (default)`}</SelectItem>
                   <SelectItem value="wide">{m(CHAT_WIDTH_LABELS.wide)}</SelectItem>
+                  <SelectItem value="two-thirds">{m(CHAT_WIDTH_LABELS["two-thirds"])}</SelectItem>
                   <SelectItem value="full">{m(CHAT_WIDTH_LABELS.full)}</SelectItem>
                 </SelectPopup>
               </Select>

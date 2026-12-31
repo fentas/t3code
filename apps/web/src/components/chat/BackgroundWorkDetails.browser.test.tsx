@@ -93,13 +93,15 @@ it("offers to open a subagent running in a linked environment", async () => {
       }
     />,
   );
-  await screen.getByRole("button", { name: "Details", exact: true }).click();
+  // Fork: details start open by default.
   const details = page.getByRole("region", { name: "Background work" });
   await expect.element(details.getByRole("heading", { name: "Subagents" })).toBeVisible();
   const agent = details.getByRole("button", { name: "Open subagent: Implement Anzen" });
   await expect.element(agent.getByText("Running")).toBeVisible();
   await screen.getByRole("button", { name: "Hide", exact: true }).click();
   await expect.element(details).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Details", exact: true }).click();
+  await expect.element(details.getByRole("heading", { name: "Subagents" })).toBeVisible();
 });
 
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
@@ -156,6 +158,13 @@ it("offers Details for a task the line already shows only when the line is cut o
   await using screen = await render(view(600));
   await expect.element(page.getByText("Waiting · sleep 600 && echo done")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  // Fork: details start open by default, so close them first.
+  await expect
+    .element(
+      page.getByRole("region", { name: "Background work" }).getByText("sleep 600 && echo done"),
+    )
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Hide", exact: true }).click();
   await expect
     .element(page.getByRole("button", { name: "Details", exact: true }))
     .not.toBeInTheDocument();
@@ -231,7 +240,8 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
   await expect
     .element(page.getByRole("alert").getByText("Waiting on you", { exact: false }))
     .toBeVisible();
-  const timer = page.getByText(/^\d.*[dhms]$/);
+  // Fork: the open details show the time too; the line's timer comes first.
+  const timer = page.getByText(/^\d.*[dhms]$/).first();
   await expect.element(timer).toBeVisible();
   // Every tick inside an alert is announced again.
   expect(timer.element().closest("[aria-live], [role]")?.getAttribute("role")).not.toBe("alert");

@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 
 import { observeResize } from "~/lib/observeResize";
+import { useClientSettings } from "../../hooks/useSettings";
 import { threadSyncLabel } from "../../threadSync";
 import { cn } from "~/lib/utils";
 import { useGT, useMessages } from "gt-react";
@@ -62,7 +63,9 @@ function ThreadNowLine({
   /** Announces the line when it appears; only for something that needs the user. */
   readonly announce?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  // Fork: details start as the T3 Pools settings say; Hide or Details holds until the line goes away.
+  const detailsOpen = useClientSettings((settings) => settings.backgroundWorkDetailsOpen);
+  const [open, setOpen] = useState(detailsOpen);
   const panelId = useId();
   const textRef = useRef<HTMLSpanElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the text fits, and new text can overflow without a resize; actions that only repeat the text show when it does not fit
