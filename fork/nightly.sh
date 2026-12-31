@@ -84,7 +84,7 @@ node_version=$(jq -r '.engines.node' package.json)
 pnpm_version=$(jq -r '.packageManager' package.json | sed 's/^pnpm@//; s/+.*//')
 mise install --quiet "node@$node_version" "pnpm@$pnpm_version"
 run() {
-  systemd-run --user --scope --quiet --collect -p MemoryMax=14G -p MemorySwapMax=0 -- \
+  systemd-run --user --scope --quiet --collect ${RUN_UNIT:+--unit="$RUN_UNIT"} -p MemoryMax=14G -p MemorySwapMax=0 -- \
     timeout -k 10 "$1" mise exec "node@$node_version" "pnpm@$pnpm_version" -- \
     env npm_config_store_dir="$STORE" "${@:2}"
 }
@@ -133,7 +133,9 @@ appimage=$(find "$out" -maxdepth 1 -name '*.AppImage' -print -quit)
 echo "== smoke test: start the server on a scratch home"
 smoke=$(mktemp -d "$BUILDS/smoke.XXXXXX")
 port=$((37100 + RANDOM % 800))
-run 90 node apps/server/src/bin.ts serve --port "$port" --base-dir "$smoke/home" --no-browser \
+# Own scope name: the server starts an ssh-agent that outlives it, and stopping the scope ends it.
+smoke_unit=t3-pools-smoke-$stamp
+RUN_UNIT=$smoke_unit run 90 node apps/server/src/bin.ts serve --port "$port" --base-dir "$smoke/home" --no-browser \
   >"$smoke/server.log" 2>&1 &
 smoke_pid=$!
 answered=0
@@ -150,6 +152,7 @@ if [[ $answered == 1 ]]; then
   [[ -n $owner ]] && kill "$owner" 2>/dev/null
 fi
 wait "$smoke_pid" 2>/dev/null || true
+systemctl --user stop "$smoke_unit.scope" 2>/dev/null || true
 if [[ $answered != 1 ]]; then
   cp "$smoke/server.log" "$BUILDS/logs/smoke-$stamp.log"
   rm -rf "$smoke"
