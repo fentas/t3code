@@ -6829,6 +6829,8 @@
   "b7a6a8d6c37949f6": [["name"], "을(를) 다른 컴퓨터로 이동"],
   "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
   "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
+  "9725417796f27532": [["count", "plural", { "one": ["Used agent pools ", ["count"], " time"], "other": ["Used agent pools ", ["count"], " times"] }]],
+  "52b9ff78907e665a": [["count", "plural", { "one": ["Tried to use agent pools ", ["count"], " time"], "other": ["Tried to use agent pools ", ["count"], " times"] }]],
   "99d5c1ebf7b55fa5": [["status", "select", { "completed": "T3 피드백 작성 완료", "declined": "T3 피드백 작성 거부됨", "failed": "T3 피드백 작성 실패", "inProgress": "T3 피드백 작성 중", "other": "T3 피드백 작성 중", "stopped": "T3 피드백 작성 중지됨" }]],
   "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
   "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],

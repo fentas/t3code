@@ -7553,6 +7553,8 @@
   "b7a6a8d6c37949f6": [["name"], " を別のマシンに移動"],
   "d181b3bad4079daa": [["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]],
   "e7c9da1231bedb7a": [["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]],
+  "9725417796f27532": [["count", "plural", { "one": ["Used agent pools ", ["count"], " time"], "other": ["Used agent pools ", ["count"], " times"] }]],
+  "52b9ff78907e665a": [["count", "plural", { "one": ["Tried to use agent pools ", ["count"], " time"], "other": ["Tried to use agent pools ", ["count"], " times"] }]],
   "99d5c1ebf7b55fa5": [
     [
       "status",

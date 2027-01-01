@@ -7057,6 +7057,8 @@
   "b7a6a8d6c37949f6": ["Move ", ["name"], " to another machine"],
   "d181b3bad4079daa": [["count", "plural", { "one": ["Wrote ", ["count"], " T3 feedback report"], "other": ["Wrote ", ["count"], " T3 feedback reports"] }]],
   "e7c9da1231bedb7a": [["count", "plural", { "one": ["Tried to write ", ["count"], " T3 feedback report"], "other": ["Tried to write ", ["count"], " T3 feedback reports"] }]],
+  "9725417796f27532": [["count", "plural", { "one": ["Used agent pools ", ["count"], " time"], "other": ["Used agent pools ", ["count"], " times"] }]],
+  "52b9ff78907e665a": [["count", "plural", { "one": ["Tried to use agent pools ", ["count"], " time"], "other": ["Tried to use agent pools ", ["count"], " times"] }]],
   "99d5c1ebf7b55fa5": [["status", "select", { "completed": "Wrote T3 feedback", "declined": "Declined to write T3 feedback", "failed": "Failed to write T3 feedback", "inProgress": "Writing T3 feedback", "other": "Writing T3 feedback", "stopped": "Stopped writing T3 feedback" }]],
   "7691b8f075264bbf": [["count", "plural", { "one": ["Searched T3 tools ", ["count"], " time"], "other": ["Searched T3 tools ", ["count"], " times"] }]],
   "8da6d26f2524bdc3": [["count", "plural", { "one": ["Tried to search T3 tools ", ["count"], " time"], "other": ["Tried to search T3 tools ", ["count"], " times"] }]],

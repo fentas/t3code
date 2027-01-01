@@ -7699,6 +7699,8 @@
   "b7a6a8d6c37949f6": [["name"], " auf einen anderen Rechner verschieben"],
   "d181b3bad4079daa": [["count", "plural", { "one": [["count"], " T3-Feedbackbericht verfasst"], "other": [["count"], " T3-Feedbackberichte verfasst"] }]],
   "e7c9da1231bedb7a": [["count", "plural", { "one": ["Versucht, ", ["count"], " T3-Feedbackbericht zu verfassen"], "other": ["Versucht, ", ["count"], " T3-Feedbackberichte zu verfassen"] }]],
+  "9725417796f27532": [["count", "plural", { "one": ["Used agent pools ", ["count"], " time"], "other": ["Used agent pools ", ["count"], " times"] }]],
+  "52b9ff78907e665a": [["count", "plural", { "one": ["Tried to use agent pools ", ["count"], " time"], "other": ["Tried to use agent pools ", ["count"], " times"] }]],
   "99d5c1ebf7b55fa5": [
     ["status", "select", { "completed": "T3-Feedback verfasst", "declined": "Verfassen von T3-Feedback abgelehnt", "failed": "T3-Feedback konnte nicht verfasst werden", "inProgress": "T3-Feedback wird verfasst", "other": "T3-Feedback wird verfasst", "stopped": "Verfassen von T3-Feedback abgebrochen" }]
   ],
