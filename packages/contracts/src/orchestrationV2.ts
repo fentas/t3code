@@ -808,13 +808,15 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
+  // Fork: T3 Pools' sentences about the sending thread (title, model, project, pool identity).
+  senderDetail?: string,
 ): string {
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on another environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${senderDetail === undefined ? "" : ` ${senderDetail}`}]`
         : message.scheduledTaskId !== undefined
           ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"

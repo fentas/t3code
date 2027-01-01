@@ -24,6 +24,7 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
 import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { SenderNotes } from "../pools/PoolSenderNotes.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
 const INTERRUPT_CONFIRMATION_TIMEOUT = "2 seconds";
@@ -118,6 +119,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const senderNotes = yield* SenderNotes;
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -432,6 +434,7 @@ export const layer: Layer.Layer<
             });
           }
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
+          const senderDetail = yield* senderNotes.detailFor(message, input.threadId);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,
             input.threadId,
@@ -455,6 +458,7 @@ export const layer: Layer.Layer<
                     text: message.text,
                     records: message.context?.records ?? [],
                   }),
+                  senderDetail,
                 ),
                 attachments: message.attachments,
                 createdBy: message.createdBy,

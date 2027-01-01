@@ -114,6 +114,7 @@ import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { joinWaitingSteers, restartSteerPrompt } from "./restartSteerPrompt.ts";
+import { SenderNotes } from "../pools/PoolSenderNotes.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -571,6 +572,7 @@ export const layer: Layer.Layer<
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const senderNotes = yield* SenderNotes;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -2389,7 +2391,10 @@ export const layer: Layer.Layer<
         providerMessage: promptMessage,
         manualResume,
         session,
-      }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      }).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+        Effect.provideService(SenderNotes, senderNotes),
+      );
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const request =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
@@ -4377,6 +4382,7 @@ export const layer: Layer.Layer<
               session,
             }).pipe(
               Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+              Effect.provideService(SenderNotes, senderNotes),
               // The run is already running; left queued, they are steered in once its turn starts.
               Effect.orElseSucceed(() => alone),
             )

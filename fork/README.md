@@ -63,6 +63,24 @@ Settings → T3 Pools holds the fork's own settings. Both settings below are sav
   column, never less than Comfortable. The chat column writes its width to `--chat-column-width`,
   so nested lanes get one width.
 
+## Who sent a message
+
+When an agent sends a message to another thread (`t3_thread_send`), upstream tells the receiver
+only the sender's thread id. The fork adds what the receiver needs to judge the request. It reads
+these facts when the message is delivered, so a renamed thread shows its new title:
+
+- the title now, and that the id is what stays the same;
+- the provider and model, the project (yours or another one) and the branch;
+- who started the thread (the user, an imported session, a parent agent, an agent or the t3 CLI)
+  and when the user last wrote in it;
+- the pool identity and the active pools, if it has them;
+- how to read the thread (`t3_thread_read`) and reply to it (`t3_thread_send`). A child thread does
+  not get the reply hint, because its final answer already goes back to the parent.
+
+The message still says "not the user", so it gives the receiver no more authority than before. If
+the lookup fails or takes more than 2 seconds, the receiver gets upstream's line. The code is in
+`apps/server/src/pools/PoolSenderNotes.ts`.
+
 ## SSH gate
 
 Agents reach the owner's ssh-agent only through T3 Pools. The app that `t3-pools` starts listens on

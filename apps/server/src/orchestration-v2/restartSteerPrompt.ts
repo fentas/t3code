@@ -15,6 +15,7 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 
+import { SenderNotes } from "../pools/PoolSenderNotes.ts";
 import { hasClaudeSkillMention } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
@@ -27,6 +28,7 @@ type PromptPart = Parameters<typeof withMessageSenderNote>[0] &
 const promptPartText = (
   part: PromptPart,
   previousCreatedBy: PromptPart["createdBy"] | undefined,
+  senderDetail?: string,
 ) => {
   const text = withMessageSenderNote(
     part,
@@ -34,6 +36,7 @@ const promptPartText = (
       text: part.text,
       records: part.context?.records ?? [],
     }),
+    senderDetail,
   );
   return part.createdBy === "user" && previousCreatedBy === "agent"
     ? `User message:\n${text}`
@@ -57,6 +60,7 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
   }) {
     const { run, session } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
+    const senderNotes = yield* SenderNotes;
     const steers: Array<{
       readonly queued: OrchestrationV2Run;
       readonly message: OrchestrationV2ConversationMessage;
@@ -93,6 +97,7 @@ export const joinWaitingSteers = Effect.fn("ProviderTurnStartService.joinWaiting
       const text = promptPartText(
         withMessageReferences(message, session, false),
         previous.createdBy,
+        yield* senderNotes.detailFor(message, run.threadId),
       );
       const joined = [promptText, text].filter((part) => part !== "").join("\n\n");
       const files = [...attachments, ...message.attachments];
@@ -120,6 +125,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
+    const senderNotes = yield* SenderNotes;
     // Read after the interrupt settles so late receipts from the previous turn are visible.
     const carriedSteers =
       attempt.reason === "steering_restart" &&
@@ -152,8 +158,13 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
     const promptMessages = [...carriedSteers, providerMessage];
+    const senderDetails = yield* Effect.forEach(promptMessages, (part) =>
+      senderNotes.detailFor(part, providerMessage.threadId),
+    );
     const promptText = promptMessages
-      .map((part, index) => promptPartText(part, promptMessages[index - 1]?.createdBy))
+      .map((part, index) =>
+        promptPartText(part, promptMessages[index - 1]?.createdBy, senderDetails[index]),
+      )
       .join("\n\n");
     const promptAttachments = promptMessages.flatMap((part) => part.attachments);
     return {
